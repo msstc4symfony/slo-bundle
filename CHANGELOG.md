@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `ScheduledTaskRunListener` declares `priority: 0` on its listeners: Symfony 8.2 turned the default into `null`.
+
 ## [1.4.1] - 2026-11-27
 
 ### Fixed

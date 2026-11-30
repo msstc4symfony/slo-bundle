@@ -20,16 +20,16 @@ final readonly class ScheduledTaskRunListener
     ) {
     }
 
-    #[AsEventListener(event: WorkerMessageHandledEvent::class)]
+    #[AsEventListener(event: WorkerMessageHandledEvent::class, priority: 0)]
     public function onHandled(WorkerMessageHandledEvent $event): void
     {
         $this->runs->succeeded($event->getEnvelope()->getMessage());
     }
 
     /**
-     * Runs at 0, after the retry listener (100) has decided willRetry().
+     * After the retry listener (100) has decided willRetry().
      */
-    #[AsEventListener(event: WorkerMessageFailedEvent::class)]
+    #[AsEventListener(event: WorkerMessageFailedEvent::class, priority: 0)]
     public function onFailed(WorkerMessageFailedEvent $event): void
     {
         $this->runs->failed($event->getEnvelope()->getMessage(), $event->getThrowable(), $event->willRetry());
