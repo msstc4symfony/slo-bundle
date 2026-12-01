@@ -30,7 +30,8 @@ final class ConsoleCommandDiscoveryTest extends TestCase
 
         $slo = $catalog->get(SloName::fromString('day.close'));
         self::assertInstanceOf(SloDefinition::class, $slo);
-        self::assertSame(['scheduled_task:command:app:close-day'], array_map(static fn (PointId $point): string => $point->toString(), $slo->points()));
+        self::assertSame(['scheduled_task:command:app:close-day'], $this->points($slo));
+        self::assertSame(['command:app:close-day'], $catalog->extras()->scheduledTasks);
         self::assertSame(PointType::ScheduledTask, $slo->pointType());
     }
 
@@ -103,14 +104,34 @@ final class ConsoleCommandDiscoveryTest extends TestCase
         self::assertSame(['command:app:named'], $catalog->extras()->scheduledTasks);
     }
 
-    public function testCoverageCountsTheCommandAsScheduledTask(): void
+    public function testConsoleTagMethodsMakeOwnPointsDespiteADefaultMethodSchedulerTask(): void
     {
         $catalog = $this->catalog(static function (ContainerBuilder $container): void {
-            $container->register('app.close_day', CloseDayCommand::class)->addTag('console.command');
-            $container->register('app.plain', PlainCommand::class)->addTag('console.command');
+            $container->register('app.close_day', CloseDayCommand::class)
+                ->addTag('console.command', ['method' => 'run', 'command' => 'x'])
+                ->addTag('scheduler.task', ['frequency' => 60, 'trigger' => 'every'])
+            ;
         });
 
-        self::assertSame(['command:app:close-day'], $catalog->extras()->scheduledTasks);
+        self::assertSame(['app.close_day::__invoke', 'command:x'], $catalog->extras()->scheduledTasks);
+        self::assertSame(['scheduled_task:app.close_day::__invoke', 'scheduled_task:command:x'], $this->points($this->definition($catalog, 'day.close')));
+        self::assertCount(1, $this->definition($catalog, 'day.close')->objectives());
+    }
+
+    public function testOnlyTheCommandOwnedByTheSchedulerIsSkipped(): void
+    {
+        $catalog = $this->catalog(static function (ContainerBuilder $container): void {
+            $container->register('app.close_day', CloseDayCommand::class)
+                ->addTag('console.command', ['method' => 'a', 'command' => 'x'])
+                ->addTag('console.command', ['method' => 'b', 'command' => 'y'])
+                ->addTag('scheduler.task', ['frequency' => 60, 'method' => 'a', 'trigger' => 'every'])
+            ;
+        });
+
+        self::assertSame(['command:x', 'command:y'], $catalog->extras()->scheduledTasks);
+        self::assertSame([], $catalog->conflicts());
+        self::assertSame(['scheduled_task:command:x', 'scheduled_task:command:y'], $this->points($this->definition($catalog, 'day.close')));
+        self::assertCount(1, $this->definition($catalog, 'day.close')->objectives());
     }
 
     /**
@@ -133,5 +154,13 @@ final class ConsoleCommandDiscoveryTest extends TestCase
         self::assertInstanceOf(SloDefinition::class, $definition, $name . ' is defined');
 
         return $definition;
+    }
+
+    /**
+     * @return list<non-empty-string>
+     */
+    private function points(SloDefinition $definition): array
+    {
+        return array_map(static fn (PointId $point): string => $point->toString(), $definition->points());
     }
 }

@@ -29,8 +29,8 @@ use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * Builds the SLO catalog from controllers, Messenger handlers, tagged points, configured operations, Scheduler tasks and console commands
- * (spec 5.2).
+ * Builds the SLO catalog from controllers, Messenger handlers, tagged points, configured operations, Scheduler tasks and
+ * console commands (spec 5.2).
  * Runs TYPE_BEFORE_OPTIMIZATION, priority -10: after attribute autoconfiguration has added the tags and after metric
  * enums appended at priority 0 by any bundle.
  *

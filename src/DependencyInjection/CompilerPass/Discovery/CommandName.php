@@ -22,6 +22,40 @@ final class CommandName
 {
     private const TAG = 'console.command';
 
+    /**
+     * Method of a `scheduler.task` tag; class-level task attributes leave it null.
+     *
+     * @return non-empty-string
+     */
+    public static function taskMethod(mixed $tag): string
+    {
+        $method = \is_array($tag) ? $tag['method'] ?? null : null;
+
+        return \is_string($method) && $method !== '' ? $method : ScheduledTaskPoint::DEFAULT_METHOD;
+    }
+
+    /**
+     * Command names of the service's scheduler tasks that run as commands; null for a command task without a resolvable
+     * name. These are the points ScheduledTaskReader owns.
+     *
+     * @return list<non-empty-string|null>
+     */
+    public static function schedulerCommandNames(ContainerBuilder $container, string $serviceId): array
+    {
+        if (!$container->hasDefinition($serviceId)) {
+            return [];
+        }
+        $names = [];
+        foreach ($container->getDefinition($serviceId)->getTag(ScheduledTaskPoint::TAG) as $tag) {
+            $method = self::taskMethod($tag);
+            if (self::isCommandTask($container, $serviceId, $method)) {
+                $names[] = self::resolve($container, $serviceId, $method);
+            }
+        }
+
+        return $names;
+    }
+
     public static function isCommandTask(ContainerBuilder $container, string $serviceId, string $method = ScheduledTaskPoint::DEFAULT_METHOD): bool
     {
         return self::commandTag($container, $serviceId, $method) !== null;

@@ -38,7 +38,7 @@ final readonly class ScheduledTaskReader
                 continue;
             }
             foreach ($tags as $tag) {
-                $method = $this->method($tag);
+                $method = CommandName::taskMethod($tag);
                 $command = CommandName::isCommandTask($container, $id, $method);
                 $point = $command ? $this->commandPoint($container, $id, $method, $class) : ScheduledTaskPoint::forService($id, $method);
                 if (!$point instanceof PointId || isset($points[$point->toString()])) {
@@ -71,17 +71,5 @@ final readonly class ScheduledTaskReader
         }
 
         return null;
-    }
-
-    /**
-     * Class-level task attributes leave `method` null in the tag.
-     *
-     * @return non-empty-string
-     */
-    private function method(mixed $tag): string
-    {
-        $method = \is_array($tag) ? $tag['method'] ?? null : null;
-
-        return \is_string($method) && $method !== '' ? $method : ScheduledTaskPoint::DEFAULT_METHOD;
     }
 }

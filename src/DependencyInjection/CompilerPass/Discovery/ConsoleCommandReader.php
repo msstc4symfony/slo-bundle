@@ -37,15 +37,16 @@ final readonly class ConsoleCommandReader
             if (!$class instanceof ReflectionClass || $id === '' || !AttributeReader::declaresAny($class)) {
                 continue;
             }
-            $scheduled = $container->hasDefinition($id) && $container->getDefinition($id)->hasTag(ScheduledTaskPoint::TAG);
+            $owned = CommandName::schedulerCommandNames($container, $id);
             foreach ($tags as $tag) {
-                $method = $this->method($tag);
-                if ($scheduled && CommandName::isCommandTask($container, $id, $method)) {
+                $name = CommandName::resolve($container, $id, $this->method($tag));
+                if ($name === null) {
+                    if (!\in_array(null, $owned, true)) {
+                        $this->errors->add(\sprintf('service "%s": console command declares #[Slo] or #[IgnoreMonitoring] but cannot resolve the command name; set it with #[AsCommand] or the "command" attribute of the console.command tag.', $id));
+                    }
                     continue;
                 }
-                $name = CommandName::resolve($container, $id, $method);
-                if ($name === null) {
-                    $this->errors->add(\sprintf('service "%s": console command declares #[Slo] or #[IgnoreMonitoring] but cannot resolve the command name; set it with #[AsCommand] or the "command" attribute of the console.command tag.', $id));
+                if (\in_array($name, $owned, true)) {
                     continue;
                 }
                 $point = ScheduledTaskPoint::forCommand($name);
