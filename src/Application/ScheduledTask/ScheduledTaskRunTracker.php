@@ -72,8 +72,8 @@ final readonly class ScheduledTaskRunTracker
     }
 
     /**
-     * A failing clock still finishes the run (duration 0.0), so a bundle fault is not counted as an unfinished run,
-     * but writes no SLO event, whose latency would be wrong.
+     * A failing clock still finishes the run (duration 0.0), so a bundle fault is not counted as an unfinished run;
+     * no SLO event (unknown latency).
      */
     public function end(ScheduledTaskRun $run, ScheduledTaskRunOutcome $outcome): void
     {

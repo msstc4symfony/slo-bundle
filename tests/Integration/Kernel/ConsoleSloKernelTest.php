@@ -13,6 +13,7 @@ use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Messenger\RunCommandMessage;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Filesystem\Filesystem;
@@ -63,6 +64,18 @@ final class ConsoleSloKernelTest extends KernelTestCase
     public function testACommandRunThroughRunCommandMessageInsideACommandIsCountedOnce(): void
     {
         $this->runCommand('app:run-task');
+
+        self::assertSame(['day.close|availability|good' => 1], $this->counts());
+        self::assertSame([
+            'duration_seconds_count|' . self::TASK . '|success' => 1,
+            'finished_total|' . self::TASK . '|success' => 1,
+            'started_total|' . self::TASK => 1,
+        ], $this->runs());
+    }
+
+    public function testARunCommandMessageDispatchedWithoutAConsoleCommandIsCountedOnce(): void
+    {
+        $this->service(MessageBusInterface::class)->dispatch(new RunCommandMessage('app:close-day'));
 
         self::assertSame(['day.close|availability|good' => 1], $this->counts());
         self::assertSame([

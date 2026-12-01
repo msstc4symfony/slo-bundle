@@ -77,6 +77,14 @@ final class ScheduledTaskRuns implements ResetInterface
         }
     }
 
+    /**
+     * True while a monitored task message is being handled.
+     */
+    public function hasRunInProgress(): bool
+    {
+        return \count($this->pending) > 0;
+    }
+
     public function succeeded(object $message): void
     {
         try {

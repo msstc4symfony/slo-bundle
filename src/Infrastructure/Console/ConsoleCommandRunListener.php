@@ -8,22 +8,21 @@ use Msstc4Symfony\SloBundle\Application\Discovery\ScheduledTaskPoint;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunOutcome;
 use Msstc4Symfony\SloBundle\Application\ScheduledTask\ScheduledTaskRun;
 use Msstc4Symfony\SloBundle\Application\ScheduledTask\ScheduledTaskRunTracker;
+use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRuns;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
-use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\RequestStack;
 use Throwable;
 
 /**
  * Measures the top-level command of a bin/console process without a terminal on stdin (cron, systemd timer, CI)
  * as a scheduled-task run. Nested commands (Application::doRun() from a command) keep a frame but are never runs.
  * Listens last, so a command another listener disabled is no run and a rewritten exit code is the one recorded.
- * No run inside an HTTP request: app servers with the CLI SAPI (RoadRunner, Swoole, ReactPHP) may run a sync
- * RunCommandMessage there, which the Messenger path already measures.
+ * No run while a monitored Messenger task is being handled (a RunCommandMessage inside an HTTP request or a job
+ * runtime): the Messenger path already measures it.
  * Deliberately not reset: a worker resets services after each message, which would drop the outer messenger:consume
  * frame; TERMINATE balances the stack, and a leaked frame only suppresses measurement.
  *
@@ -38,7 +37,7 @@ final class ConsoleCommandRunListener
         private readonly ScheduledTaskRunTracker $tracker,
         private readonly ProcessEnvironmentInterface $environment,
         private readonly LoggerInterface $logger,
-        private readonly ?RequestStack $requests = null,
+        private readonly ?ScheduledTaskRuns $messengerRuns = null,
     ) {
     }
 
@@ -79,7 +78,7 @@ final class ConsoleCommandRunListener
         $name = $command?->getName();
         if ($name === null || $name === '' || !$event->commandShouldRun()
             || !$this->environment->isCli() || $this->environment->stdinIsTerminal()
-            || $this->requests?->getMainRequest() instanceof Request) {
+            || $this->messengerRuns?->hasRunInProgress() === true) {
             return null;
         }
 

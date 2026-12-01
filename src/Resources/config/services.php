@@ -148,7 +148,7 @@ return static function (ContainerConfigurator $container): void {
     // Listens through #[AsEventListener], picked up by autoconfiguration.
     $services->set(ConsoleCommandRunListener::class)
         ->arg('$logger', service(FailSafeLogger::class))
-        ->arg('$requests', service('request_stack')->nullOnInvalid())
+        ->arg('$messengerRuns', service(ScheduledTaskRuns::class)->nullOnInvalid())
     ;
     if (class_exists(ServiceCallMessage::class) && class_exists(WorkerMessageReceivedEvent::class)) {
         $services->set(ScheduledTaskRuns::class)
