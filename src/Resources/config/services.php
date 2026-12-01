@@ -55,6 +55,7 @@ use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\RouteIndexBuilder;
 use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\RouteIndexFile;
 use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\RouteIndexStoreInterface;
 use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\WarmedRevisions;
+use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskOutcomeMiddleware;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRunListener;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRunMiddleware;
@@ -136,6 +137,9 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(MetricsScheduledTaskRunWriter::class);
     $services->alias(ScheduledTaskRunWriterInterface::class, MetricsScheduledTaskRunWriter::class);
+    $services->set(ScheduledTaskRunTracker::class)
+        ->arg('$logger', service(FailSafeLogger::class))
+    ;
     if (class_exists(ServiceCallMessage::class) && class_exists(WorkerMessageReceivedEvent::class)) {
         $services->set(ScheduledTaskRuns::class)
             ->arg('$logger', service(FailSafeLogger::class))

@@ -4,18 +4,12 @@ declare(strict_types=1);
 
 namespace Msstc4Symfony\SloBundle\Infrastructure\Scheduler;
 
-use Msstc4Symfony\SloBundle\Application\Evaluation\RecordEvent\Input;
 use Msstc4Symfony\SloBundle\Application\Port\CatalogDiagnosticsInterface;
-use Msstc4Symfony\SloBundle\Application\Port\EventRecorderInterface;
 use Msstc4Symfony\SloBundle\Application\Port\ExpectedFailureClassifierInterface;
-use Msstc4Symfony\SloBundle\Application\Port\MonotonicClockInterface;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunOutcome;
-use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunWriterInterface;
-use Msstc4Symfony\SloBundle\Domain\Enum\Outcome;
-use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
-use Msstc4Symfony\SloBundle\Domain\Repository\SloCatalogInterface;
-use Msstc4Symfony\SloBundle\Domain\ValueObject\Observation;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
+use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRun;
+use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRunTracker;
 use Override;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Exception\RunCommandFailedException;
@@ -28,9 +22,8 @@ use Throwable;
 use WeakMap;
 
 /**
- * Times scheduled-task runs with its own clock (the metrics-bundle series does not identify the task), writes run
- * metrics for every attempt and passes the final outcome to the recorder; EventClassifier drops runs the generated
- * rules already counted as unfinished. A run starts when the bus hands the message to its handlers
+ * Maps Messenger attempts onto ScheduledTaskRunTracker runs; EventClassifier drops runs the generated rules already
+ * counted as unfinished. A run starts when the bus hands the message to its handlers
  * (ScheduledTaskRunMiddleware), so a message a worker listener refused, or a middleware skipped, is no run.
  * Fail-open: nothing leaves it.
  *
@@ -38,12 +31,10 @@ use WeakMap;
  */
 final class ScheduledTaskRuns implements ResetInterface
 {
-    private const NOT_RECORDED = 'Scheduled task run was not recorded.';
-
     /**
      * Pending starts keyed by the message object, which Envelope::with() keeps.
      *
-     * @var WeakMap<object, array{PointId, int}>
+     * @var WeakMap<object, ScheduledTaskRun>
      */
     private WeakMap $pending;
 
@@ -55,12 +46,9 @@ final class ScheduledTaskRuns implements ResetInterface
     private WeakMap $observed;
 
     public function __construct(
-        private readonly SloCatalogInterface $catalog,
+        private readonly ScheduledTaskRunTracker $tracker,
         private readonly CatalogDiagnosticsInterface $diagnostics,
-        private readonly EventRecorderInterface $recorder,
-        private readonly ScheduledTaskRunWriterInterface $runs,
         private readonly ExpectedFailureClassifierInterface $classifier,
-        private readonly MonotonicClockInterface $clock,
         private readonly LoggerInterface $logger,
     ) {
         $this->pending = new WeakMap();
@@ -69,7 +57,7 @@ final class ScheduledTaskRuns implements ResetInterface
 
     /**
      * A replay from a failure transport is no run: it is no SLO event, and a replay that hangs must not count as an
-     * unfinished run of the task. A failing `started` write still leaves the run to be finished.
+     * unfinished run of the task.
      */
     public function start(Envelope $envelope): void
     {
@@ -77,17 +65,13 @@ final class ScheduledTaskRuns implements ResetInterface
         try {
             $message = $envelope->getMessage();
             $point = ScheduledTaskMessage::pointOf($message);
-            if (!$point instanceof PointId || !$this->isMonitored($point) || $this->fromFailureTransport($envelope)) {
+            if (!$point instanceof PointId || $this->fromFailureTransport($envelope)) {
                 return;
             }
-            $this->pending[$message] = [$point, $this->clock->now()];
-        } catch (Throwable $e) {
-            $this->warn($point, $e);
-
-            return;
-        }
-        try {
-            $this->runs->started($point);
+            $run = $this->tracker->begin($point);
+            if ($run instanceof ScheduledTaskRun) {
+                $this->pending[$message] = $run;
+            }
         } catch (Throwable $e) {
             $this->warn($point, $e);
         }
@@ -97,8 +81,8 @@ final class ScheduledTaskRuns implements ResetInterface
     {
         try {
             $run = $this->take($message);
-            if ($run !== null) {
-                $this->finish($run, ScheduledTaskRunOutcome::Success);
+            if ($run instanceof ScheduledTaskRun) {
+                $this->tracker->end($run, ScheduledTaskRunOutcome::Success);
             }
         } catch (Throwable $e) {
             $this->warn(null, $e);
@@ -109,8 +93,8 @@ final class ScheduledTaskRuns implements ResetInterface
     {
         try {
             $run = $this->take($message);
-            if ($run !== null) {
-                $this->finish($run, $willRetry ? ScheduledTaskRunOutcome::Retried : $this->classify($run[0], $failure));
+            if ($run instanceof ScheduledTaskRun) {
+                $this->tracker->end($run, $willRetry ? ScheduledTaskRunOutcome::Retried : $this->classify($run->point, $failure));
             }
         } catch (Throwable $e) {
             $this->warn(null, $e);
@@ -151,11 +135,6 @@ final class ScheduledTaskRuns implements ResetInterface
         $this->observed = new WeakMap();
     }
 
-    private function isMonitored(PointId $point): bool
-    {
-        return $this->catalog->forPoint($point) !== [] || $this->catalog->conflictedNamesFor($point) !== [];
-    }
-
     /**
      * FailedMessageProcessingMiddleware renames the last ReceivedStamp of a replay to the original transport, so a
      * replay is told by SentToFailureTransportStamp or by any receipt from a failure transport.
@@ -175,39 +154,12 @@ final class ScheduledTaskRuns implements ResetInterface
         return false;
     }
 
-    /**
-     * @return array{PointId, float}|null the task and the run duration in seconds, null without a recorded start
-     */
-    private function take(object $message): ?array
+    private function take(object $message): ?ScheduledTaskRun
     {
-        $start = $this->pending[$message] ?? null;
-        if ($start === null) {
-            return null;
-        }
+        $run = $this->pending[$message] ?? null;
         unset($this->pending[$message]);
 
-        return [$start[0], ($this->clock->now() - $start[1]) / 1e9];
-    }
-
-    /**
-     * @param array{PointId, float} $run
-     */
-    private function finish(array $run, ScheduledTaskRunOutcome $outcome): void
-    {
-        [$point, $duration] = $run;
-        $sloOutcome = $this->sloOutcome($outcome);
-        if ($sloOutcome instanceof Outcome) {
-            try {
-                $this->recorder->record(new Input($point, Observation::outcome(PointType::ScheduledTask, $sloOutcome, $duration)));
-            } catch (Throwable $e) {
-                $this->warn($point, $e);
-            }
-        }
-        try {
-            $this->runs->finished($point, $outcome, $duration);
-        } catch (Throwable $e) {
-            $this->warn($point, $e);
-        }
+        return $run;
     }
 
     /**
@@ -228,21 +180,8 @@ final class ScheduledTaskRuns implements ResetInterface
         }
     }
 
-    /**
-     * A retried attempt is not a final outcome: no SLO event.
-     */
-    private function sloOutcome(ScheduledTaskRunOutcome $outcome): ?Outcome
-    {
-        return match ($outcome) {
-            ScheduledTaskRunOutcome::Success => Outcome::Success,
-            ScheduledTaskRunOutcome::ExpectedFailure => Outcome::ExpectedFailure,
-            ScheduledTaskRunOutcome::Error => Outcome::Error,
-            ScheduledTaskRunOutcome::Retried => null,
-        };
-    }
-
     private function warn(?PointId $point, Throwable $e): void
     {
-        $this->logger->warning(self::NOT_RECORDED, ['task' => $point?->id, 'exception' => $e]);
+        $this->logger->warning('Scheduled task run was not recorded.', ['task' => $point?->id, 'exception' => $e]);
     }
 }

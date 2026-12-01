@@ -11,6 +11,7 @@ use Msstc4Symfony\SloBundle\Application\Discovery\CatalogExtras;
 use Msstc4Symfony\SloBundle\Application\Discovery\ScheduledTaskPoint;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunOutcome;
 use Msstc4Symfony\SloBundle\Domain\Enum\Outcome;
+use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskOutcomeMiddleware;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRunMiddleware;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRuns;
@@ -182,7 +183,7 @@ final class ScheduledTaskRunMiddlewareTest extends TestCase
             $assembler->declare(ScheduledTaskPoint::forService('app.cleanup', '__invoke'), new Slo('cleanup.run', [new Availability(99)], deadline: '2m'));
         }, new CatalogExtras(failureTransports: ['failed']));
 
-        return new ScheduledTaskRuns($catalog, $catalog, $this->recorder, $this->writer, new ExpectedFailureStub(), $this->clock, $this->logger);
+        return new ScheduledTaskRuns(new ScheduledTaskRunTracker($catalog, $this->recorder, $this->writer, $this->clock, $this->logger), $catalog, new ExpectedFailureStub(), $this->logger);
     }
 
     /**

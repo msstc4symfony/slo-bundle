@@ -16,6 +16,7 @@ use Msstc4Symfony\SloBundle\Domain\Enum\Outcome;
 use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\Repository\SloCatalogInterface;
 use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
+use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRunListener;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRuns;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
@@ -278,12 +279,9 @@ final class ScheduledTaskRunsTest extends TestCase
     private function listener(?SloCatalogInterface $catalog = null, ?ExpectedFailureClassifierInterface $classifier = null): ScheduledTaskRunListener
     {
         $this->registry = new ScheduledTaskRuns(
-            $catalog ?? $this->catalog,
+            new ScheduledTaskRunTracker($catalog ?? $this->catalog, $this->recorder, $this->writer, $this->clock, $this->logger),
             $this->catalog,
-            $this->recorder,
-            $this->writer,
             $classifier ?? new ExpectedFailureStub(),
-            $this->clock,
             $this->logger,
         );
 
