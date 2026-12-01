@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace Msstc4Symfony\SloBundle\Test\Integration\Kernel;
 
 use Msstc4Symfony\MetricsBundle\MetricsBundle;
-use Msstc4Symfony\SloBundle\Application\Port\ProcessEnvironmentInterface;
+use Msstc4Symfony\SloBundle\Infrastructure\Console\ProcessEnvironmentInterface;
 use Msstc4Symfony\SloBundle\SloBundle;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Console\CloseDayCommand;
+use Msstc4Symfony\SloBundle\Test\Fixtures\Console\ErrorExitCodeResetListener;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Console\FakeProcessEnvironment;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Console\RunTaskCommand;
 use Override;
@@ -71,7 +72,8 @@ final class ConsoleSloTestKernel extends Kernel
         $services = $container->services()->defaults()->autowire()->autoconfigure();
         $services->set(CloseDayCommand::class);
         $services->set(RunTaskCommand::class);
-        $services->set(FakeProcessEnvironment::class);
+        $services->set(FakeProcessEnvironment::class)->public();
+        $services->set(ErrorExitCodeResetListener::class)->public();
         $services->alias(ProcessEnvironmentInterface::class, FakeProcessEnvironment::class);
     }
 }

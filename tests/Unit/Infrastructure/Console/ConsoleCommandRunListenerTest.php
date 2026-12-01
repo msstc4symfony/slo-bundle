@@ -9,9 +9,10 @@ use Msstc4Symfony\SloBundle\Application\Attribute\Slo;
 use Msstc4Symfony\SloBundle\Application\Discovery\CatalogAssembler;
 use Msstc4Symfony\SloBundle\Application\Discovery\ScheduledTaskPoint;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunOutcome;
+use Msstc4Symfony\SloBundle\Application\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
 use Msstc4Symfony\SloBundle\Infrastructure\Console\ConsoleCommandRunListener;
-use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRunTracker;
+use Msstc4Symfony\SloBundle\Test\Fixtures\Console\FakeProcessEnvironment;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Operation\FakeClock;
 use Msstc4Symfony\SloBundle\Test\Unit\Infrastructure\Scheduler\RecordingEventRecorder;
@@ -27,6 +28,8 @@ use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 final class ConsoleCommandRunListenerTest extends TestCase
 {
@@ -35,6 +38,8 @@ final class ConsoleCommandRunListenerTest extends TestCase
     private RecordingRunWriter $writer;
 
     private FakeProcessEnvironment $environment;
+
+    private RequestStack $requests;
 
     private RecordingLogger $logger;
 
@@ -51,6 +56,7 @@ final class ConsoleCommandRunListenerTest extends TestCase
             $assembler->declare(ScheduledTaskPoint::forCommand('app:close-day'), new Slo('close-day.run', [new Availability(99)], deadline: '2m'));
         });
         $this->environment = new FakeProcessEnvironment();
+        $this->requests = new RequestStack();
         $this->logger = new RecordingLogger();
         $this->listen(new RecordingRunWriter(), $this->logger);
     }
@@ -89,6 +95,16 @@ final class ConsoleCommandRunListenerTest extends TestCase
         $this->runCommand(new Command('app:close-day'), 0);
 
         self::assertSame([], $this->writer->calls);
+    }
+
+    public function testCommandRunInsideAnHttpRequestIsNotMeasured(): void
+    {
+        $this->requests->push(Request::create('/'));
+
+        $this->runCommand(new Command('app:close-day'), 0);
+
+        self::assertSame([], $this->writer->calls);
+        self::assertSame([], $this->logger->records);
     }
 
     public function testNestedCommandIsNotMeasured(): void
@@ -198,7 +214,7 @@ final class ConsoleCommandRunListenerTest extends TestCase
     {
         $this->writer = $writer;
         $tracker = new ScheduledTaskRunTracker($this->catalog, new RecordingEventRecorder(), $writer, new FakeClock(0), $trackerLogger);
-        $this->listener = new ConsoleCommandRunListener($tracker, $this->environment, $this->logger);
+        $this->listener = new ConsoleCommandRunListener($tracker, $this->environment, $this->logger, $this->requests);
         $this->dispatcher = new EventDispatcher();
         $this->dispatcher->addListener(ConsoleEvents::COMMAND, $this->listener->onCommand(...), -2048);
         $this->dispatcher->addListener(ConsoleEvents::TERMINATE, $this->listener->onTerminate(...), -2048);

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Msstc4Symfony\SloBundle\Application\Port;
+namespace Msstc4Symfony\SloBundle\Infrastructure\Console;
 
 /**
  * @internal

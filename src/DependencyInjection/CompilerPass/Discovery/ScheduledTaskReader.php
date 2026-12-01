@@ -38,7 +38,7 @@ final readonly class ScheduledTaskReader
                 continue;
             }
             foreach ($tags as $tag) {
-                $method = CommandName::taskMethod($tag);
+                $method = CommandName::tagMethod($tag);
                 $command = CommandName::isCommandTask($container, $id, $method);
                 $point = $command ? $this->commandPoint($container, $id, $method, $class) : ScheduledTaskPoint::forService($id, $method);
                 if (!$point instanceof PointId || isset($points[$point->toString()])) {

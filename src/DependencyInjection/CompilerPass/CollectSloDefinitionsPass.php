@@ -61,7 +61,10 @@ final class CollectSloDefinitionsPass implements CompilerPassInterface
         $operations = (new OperationReader($assembler))->read($this->parameter($container, 'operations'));
         $scheduledTasks = (new ScheduledTaskReader($attributes, $errors))->read($container);
         $consoleCommands = (new ConsoleCommandReader($attributes, $errors))->read($container);
-        $scheduledPoints = array_map(static fn (PointId $point): string => $point->id, [...$scheduledTasks->items, ...$consoleCommands->items]);
+        $scheduledPoints = array_map(
+            static fn (PointId $point): string => $point->id,
+            [...$scheduledTasks->items, ...$consoleCommands->items],
+        );
         sort($scheduledPoints, SORT_STRING);
 
         $extras = new CatalogExtras(

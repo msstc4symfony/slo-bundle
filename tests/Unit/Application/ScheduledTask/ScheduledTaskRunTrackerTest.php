@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Msstc4Symfony\SloBundle\Test\Unit\Infrastructure\ScheduledTask;
+namespace Msstc4Symfony\SloBundle\Test\Unit\Application\ScheduledTask;
 
 use Msstc4Symfony\SloBundle\Application\Attribute\Availability;
 use Msstc4Symfony\SloBundle\Application\Attribute\Slo;
@@ -11,11 +11,11 @@ use Msstc4Symfony\SloBundle\Application\Discovery\ScheduledTaskPoint;
 use Msstc4Symfony\SloBundle\Application\Evaluation\RecordEvent\Input;
 use Msstc4Symfony\SloBundle\Application\Port\EventRecorderInterface;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunOutcome;
+use Msstc4Symfony\SloBundle\Application\ScheduledTask\ScheduledTaskRun;
+use Msstc4Symfony\SloBundle\Application\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Domain\Enum\Outcome;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
-use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRun;
-use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Operation\FakeClock;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Operation\ThrowingCatalog;
@@ -140,6 +140,20 @@ final class ScheduledTaskRunTrackerTest extends TestCase
 
         self::assertNull($tracker->begin($this->point()));
         self::assertSame([], $writer->calls);
+        self::assertSame([['warning', 'Scheduled task run was not recorded.']], $this->logger->records);
+    }
+
+    public function testFailingClockAtTheEndStillFinishesTheRunWithoutAnSloEvent(): void
+    {
+        $writer = new RecordingRunWriter();
+        $tracker = new ScheduledTaskRunTracker($this->catalog, $this->recorder, $writer, new ThrowingClock(1), $this->logger);
+
+        $run = $tracker->begin($this->point());
+        self::assertInstanceOf(ScheduledTaskRun::class, $run);
+        $tracker->end($run, ScheduledTaskRunOutcome::Success);
+
+        self::assertSame([['started', self::TASK], ['finished', self::TASK, ScheduledTaskRunOutcome::Success, 0.0]], $writer->calls);
+        self::assertSame([], $this->recorder->inputs);
         self::assertSame([['warning', 'Scheduled task run was not recorded.']], $this->logger->records);
     }
 

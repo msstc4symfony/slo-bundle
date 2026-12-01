@@ -27,13 +27,13 @@ use Msstc4Symfony\SloBundle\Application\Port\GrafanaFileBuilderInterface;
 use Msstc4Symfony\SloBundle\Application\Port\MonotonicClockInterface;
 use Msstc4Symfony\SloBundle\Application\Port\OperationMonitorInterface;
 use Msstc4Symfony\SloBundle\Application\Port\PrecomputedRevisionsInterface;
-use Msstc4Symfony\SloBundle\Application\Port\ProcessEnvironmentInterface;
 use Msstc4Symfony\SloBundle\Application\Port\RouteCatalogInterface;
 use Msstc4Symfony\SloBundle\Application\Port\RoutePointIndexInterface;
 use Msstc4Symfony\SloBundle\Application\Port\RuleFileBuilderInterface;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunWriterInterface;
 use Msstc4Symfony\SloBundle\Application\Port\SeriesCatalogInterface;
 use Msstc4Symfony\SloBundle\Application\Port\SlothSpecBuilderInterface;
+use Msstc4Symfony\SloBundle\Application\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Domain\Repository\SloCatalogInterface;
 use Msstc4Symfony\SloBundle\Domain\Service\EventClassifier;
 use Msstc4Symfony\SloBundle\Domain\Service\RevisionCalculator;
@@ -42,6 +42,7 @@ use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
 use Msstc4Symfony\SloBundle\Infrastructure\Clock\HrtimeClock;
 use Msstc4Symfony\SloBundle\Infrastructure\Console\ConsoleCommandRunListener;
 use Msstc4Symfony\SloBundle\Infrastructure\Console\PhpProcessEnvironment;
+use Msstc4Symfony\SloBundle\Infrastructure\Console\ProcessEnvironmentInterface;
 use Msstc4Symfony\SloBundle\Infrastructure\Filesystem\FileWriter;
 use Msstc4Symfony\SloBundle\Infrastructure\Grafana\GrafanaFileBuilder;
 use Msstc4Symfony\SloBundle\Infrastructure\Logging\FailSafeLogger;
@@ -58,7 +59,6 @@ use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\RouteIndexBuilder;
 use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\RouteIndexFile;
 use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\RouteIndexStoreInterface;
 use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\WarmedRevisions;
-use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskOutcomeMiddleware;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRunListener;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRunMiddleware;
@@ -146,7 +146,10 @@ return static function (ContainerConfigurator $container): void {
     $services->set(PhpProcessEnvironment::class);
     $services->alias(ProcessEnvironmentInterface::class, PhpProcessEnvironment::class);
     // Listens through #[AsEventListener], picked up by autoconfiguration.
-    $services->set(ConsoleCommandRunListener::class)->arg('$logger', service(FailSafeLogger::class));
+    $services->set(ConsoleCommandRunListener::class)
+        ->arg('$logger', service(FailSafeLogger::class))
+        ->arg('$requests', service('request_stack')->nullOnInvalid())
+    ;
     if (class_exists(ServiceCallMessage::class) && class_exists(WorkerMessageReceivedEvent::class)) {
         $services->set(ScheduledTaskRuns::class)
             ->arg('$logger', service(FailSafeLogger::class))

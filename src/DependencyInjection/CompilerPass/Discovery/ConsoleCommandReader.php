@@ -20,6 +20,8 @@ final readonly class ConsoleCommandReader
 {
     private const COMMAND_TAG = 'console.command';
 
+    private const UNRESOLVED_NAME = 'service "%s": console command declares #[Slo] or #[IgnoreMonitoring] but cannot resolve the command name; set it with #[AsCommand] or the "command" attribute of the console.command tag.';
+
     public function __construct(
         private AttributeReader $attributes,
         private DiscoveryErrors $errors,
@@ -39,10 +41,10 @@ final readonly class ConsoleCommandReader
             }
             $owned = CommandName::schedulerCommandNames($container, $id);
             foreach ($tags as $tag) {
-                $name = CommandName::resolve($container, $id, $this->method($tag));
+                $name = CommandName::resolve($container, $id, CommandName::tagMethod($tag));
                 if ($name === null) {
                     if (!\in_array(null, $owned, true)) {
-                        $this->errors->add(\sprintf('service "%s": console command declares #[Slo] or #[IgnoreMonitoring] but cannot resolve the command name; set it with #[AsCommand] or the "command" attribute of the console.command tag.', $id));
+                        $this->errors->add(\sprintf(self::UNRESOLVED_NAME, $id));
                     }
                     continue;
                 }
@@ -60,15 +62,5 @@ final readonly class ConsoleCommandReader
         ksort($points, SORT_STRING);
 
         return new ReadResult(array_values($points), []);
-    }
-
-    /**
-     * @return non-empty-string
-     */
-    private function method(mixed $tag): string
-    {
-        $method = \is_array($tag) ? $tag['method'] ?? null : null;
-
-        return \is_string($method) && $method !== '' ? $method : ScheduledTaskPoint::DEFAULT_METHOD;
     }
 }

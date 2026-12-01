@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace Msstc4Symfony\SloBundle\Test\Integration\Kernel;
 
 use Msstc4Symfony\MetricsBundle\Application\Port\MetricStorageInterface;
+use Msstc4Symfony\SloBundle\Test\Fixtures\Console\ErrorExitCodeResetListener;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Console\FakeProcessEnvironment;
 use Override;
 use PHPUnit\Framework\Attributes\RequiresMethod;
+use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -25,14 +29,12 @@ final class ConsoleSloKernelTest extends KernelTestCase
     protected function setUp(): void
     {
         (new Filesystem())->remove(ConsoleSloTestKernel::cacheRoot());
-        FakeProcessEnvironment::$terminal = false;
         self::bootKernel();
     }
 
     #[Override]
     protected function tearDown(): void
     {
-        FakeProcessEnvironment::$terminal = false;
         parent::tearDown();
         (new Filesystem())->remove(ConsoleSloTestKernel::cacheRoot());
     }
@@ -72,12 +74,41 @@ final class ConsoleSloKernelTest extends KernelTestCase
 
     public function testInteractiveRunIsNotMeasured(): void
     {
-        FakeProcessEnvironment::$terminal = true;
+        $this->service(FakeProcessEnvironment::class)->terminal = true;
 
         $this->runCommand('app:close-day');
 
         self::assertSame([], $this->counts());
         self::assertSame([], $this->runs());
+    }
+
+    public function testThrownExceptionIsABadEventAndReachesTheCallerUnchanged(): void
+    {
+        self::assertNotNull(self::$kernel);
+        $application = new Application(self::$kernel);
+        $application->setAutoExit(false);
+        $application->setCatchExceptions(false);
+
+        try {
+            $application->run(new ArrayInput(['command' => 'app:close-day', '--throw' => true]), new NullOutput());
+            self::fail('The command exception was swallowed.');
+        } catch (RuntimeException $e) {
+            self::assertSame(RuntimeException::class, $e::class);
+            self::assertSame('day close failed', $e->getMessage());
+        }
+
+        self::assertSame(['day.close|availability|bad' => 1], $this->counts());
+        self::assertSame(1, $this->runs()['finished_total|' . self::TASK . '|error'] ?? 0);
+    }
+
+    public function testAnErrorListenerResettingTheExitCodeMakesTheRunASuccess(): void
+    {
+        $this->service(ErrorExitCodeResetListener::class)->enabled = true;
+
+        $this->runCommand('app:close-day', ['--throw' => true]);
+
+        self::assertSame(['day.close|availability|good' => 1], $this->counts());
+        self::assertSame(1, $this->runs()['finished_total|' . self::TASK . '|success'] ?? 0);
     }
 
     #[Override]
@@ -122,6 +153,21 @@ final class ConsoleSloKernelTest extends KernelTestCase
         ksort($runs);
 
         return $runs;
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param class-string<T> $id
+     *
+     * @return T
+     */
+    private function service(string $id): object
+    {
+        $service = self::getContainer()->get($id);
+        self::assertInstanceOf($id, $service);
+
+        return $service;
     }
 
     private function export(): string

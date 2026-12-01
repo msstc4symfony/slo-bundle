@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask;
+namespace Msstc4Symfony\SloBundle\Application\ScheduledTask;
 
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 

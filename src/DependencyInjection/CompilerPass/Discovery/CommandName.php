@@ -23,11 +23,11 @@ final class CommandName
     private const TAG = 'console.command';
 
     /**
-     * Method of a `scheduler.task` tag; class-level task attributes leave it null.
+     * Method of a `scheduler.task` or `console.command` tag; class-level attributes leave it null.
      *
      * @return non-empty-string
      */
-    public static function taskMethod(mixed $tag): string
+    public static function tagMethod(mixed $tag): string
     {
         $method = \is_array($tag) ? $tag['method'] ?? null : null;
 
@@ -47,7 +47,7 @@ final class CommandName
         }
         $names = [];
         foreach ($container->getDefinition($serviceId)->getTag(ScheduledTaskPoint::TAG) as $tag) {
-            $method = self::taskMethod($tag);
+            $method = self::tagMethod($tag);
             if (self::isCommandTask($container, $serviceId, $method)) {
                 $names[] = self::resolve($container, $serviceId, $method);
             }

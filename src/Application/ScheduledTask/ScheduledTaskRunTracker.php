@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask;
+namespace Msstc4Symfony\SloBundle\Application\ScheduledTask;
 
 use Msstc4Symfony\SloBundle\Application\Evaluation\RecordEvent\Input;
 use Msstc4Symfony\SloBundle\Application\Port\EventRecorderInterface;
@@ -71,18 +71,21 @@ final readonly class ScheduledTaskRunTracker
         return $run;
     }
 
+    /**
+     * A failing clock still finishes the run (duration 0.0), so a bundle fault is not counted as an unfinished run,
+     * but writes no SLO event, whose latency would be wrong.
+     */
     public function end(ScheduledTaskRun $run, ScheduledTaskRunOutcome $outcome): void
     {
         $point = $run->point;
+        $duration = null;
         try {
             $duration = ($this->clock->now() - $run->startedAt) / 1e9;
         } catch (Throwable $e) {
             $this->warn($point, $e);
-
-            return;
         }
         $sloOutcome = $this->sloOutcome($outcome);
-        if ($sloOutcome instanceof Outcome) {
+        if ($duration !== null && $sloOutcome instanceof Outcome) {
             try {
                 $this->recorder->record(new Input($point, Observation::outcome(PointType::ScheduledTask, $sloOutcome, $duration)));
             } catch (Throwable $e) {
@@ -90,7 +93,7 @@ final readonly class ScheduledTaskRunTracker
             }
         }
         try {
-            $this->runs->finished($point, $outcome, $duration);
+            $this->runs->finished($point, $outcome, $duration ?? 0.0);
         } catch (Throwable $e) {
             $this->warn($point, $e);
         }

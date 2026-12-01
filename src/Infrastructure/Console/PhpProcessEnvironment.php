@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Msstc4Symfony\SloBundle\Infrastructure\Console;
 
-use Msstc4Symfony\SloBundle\Application\Port\ProcessEnvironmentInterface;
 use Override;
 
 /**
