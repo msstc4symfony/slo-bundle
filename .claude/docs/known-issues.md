@@ -534,3 +534,6 @@
 - The console guard against double counting is process-wide: while `ScheduledTaskRuns` has any pending run (a WeakMap
   keyed by the message object, alive while the envelope is handled), no top-level console run starts. A unit test
   that calls `start()` must keep the message referenced, or the entry is collected at once.
+- Symfony 8.2 adds `KernelTestCase::runCommand()` (public static): a private test helper of the same name is a fatal
+  error on 8.2 only. Local runs use 7.4 from the lock, so kernel-test helper names are checked by CI only — avoid
+  generic names (`runCommand`, `runConsole` is used in `ConsoleSloKernelTest`).

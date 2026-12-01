@@ -21,6 +21,7 @@ use Msstc4Symfony\SloBundle\Test\Unit\Infrastructure\Scheduler\RecordingEventRec
 use Msstc4Symfony\SloBundle\Test\Unit\Infrastructure\Scheduler\RecordingRunWriter;
 use Msstc4Symfony\SloBundle\Test\Unit\Infrastructure\Symfony\RecordingLogger;
 use Override;
+use PHPUnit\Framework\Attributes\RequiresMethod;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Command\Command;
@@ -98,6 +99,7 @@ final class ConsoleCommandRunListenerTest extends TestCase
         self::assertSame([], $this->writer->calls);
     }
 
+    #[RequiresMethod(Envelope::class, 'getMessage')]
     public function testCommandRunWhileAMessengerTaskRunIsInProgressIsNotMeasured(): void
     {
         $runs = $this->messengerRuns;
