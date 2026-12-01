@@ -42,7 +42,7 @@ final class ConsoleSloKernelTest extends KernelTestCase
 
     public function testSuccessfulRunIsAGoodEventAndAFinishedRun(): void
     {
-        $this->runCommand('app:close-day');
+        $this->runConsole('app:close-day');
 
         self::assertSame(['day.close|availability|good' => 1], $this->counts());
         self::assertSame([
@@ -54,7 +54,7 @@ final class ConsoleSloKernelTest extends KernelTestCase
 
     public function testFailingRunIsABadEvent(): void
     {
-        $this->runCommand('app:close-day', ['--fail' => true], 1);
+        $this->runConsole('app:close-day', ['--fail' => true], 1);
 
         self::assertSame(['day.close|availability|bad' => 1], $this->counts());
         self::assertSame(1, $this->runs()['finished_total|' . self::TASK . '|error'] ?? 0);
@@ -63,7 +63,7 @@ final class ConsoleSloKernelTest extends KernelTestCase
 
     public function testACommandRunThroughRunCommandMessageInsideACommandIsCountedOnce(): void
     {
-        $this->runCommand('app:run-task');
+        $this->runConsole('app:run-task');
 
         self::assertSame(['day.close|availability|good' => 1], $this->counts());
         self::assertSame([
@@ -89,7 +89,7 @@ final class ConsoleSloKernelTest extends KernelTestCase
     {
         $this->service(FakeProcessEnvironment::class)->terminal = true;
 
-        $this->runCommand('app:close-day');
+        $this->runConsole('app:close-day');
 
         self::assertSame([], $this->counts());
         self::assertSame([], $this->runs());
@@ -118,7 +118,7 @@ final class ConsoleSloKernelTest extends KernelTestCase
     {
         $this->service(ErrorExitCodeResetListener::class)->enabled = true;
 
-        $this->runCommand('app:close-day', ['--throw' => true]);
+        $this->runConsole('app:close-day', ['--throw' => true]);
 
         self::assertSame(['day.close|availability|good' => 1], $this->counts());
         self::assertSame(1, $this->runs()['finished_total|' . self::TASK . '|success'] ?? 0);
@@ -133,7 +133,7 @@ final class ConsoleSloKernelTest extends KernelTestCase
     /**
      * @param array<string, bool> $options
      */
-    private function runCommand(string $command, array $options = [], int $exitCode = 0): void
+    private function runConsole(string $command, array $options = [], int $exitCode = 0): void
     {
         self::assertNotNull(self::$kernel);
         $application = new Application(self::$kernel);
