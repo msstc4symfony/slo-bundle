@@ -9,6 +9,7 @@ use Msstc4Symfony\SloBundle\Application\Discovery\CatalogAssembler;
 use Msstc4Symfony\SloBundle\Application\Discovery\CatalogExtras;
 use Msstc4Symfony\SloBundle\Application\Discovery\DiscoveryErrors;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\AttributeReader;
+use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\ConsoleCommandReader;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\ControllerReader;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\DefaultsReader;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\HandlerReader;
@@ -28,7 +29,7 @@ use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
- * Builds the SLO catalog from controllers, Messenger handlers, tagged points, configured operations and Scheduler tasks
+ * Builds the SLO catalog from controllers, Messenger handlers, tagged points, configured operations, Scheduler tasks and console commands
  * (spec 5.2).
  * Runs TYPE_BEFORE_OPTIMIZATION, priority -10: after attribute autoconfiguration has added the tags and after metric
  * enums appended at priority 0 by any bundle.
@@ -59,6 +60,9 @@ final class CollectSloDefinitionsPass implements CompilerPassInterface
         $taggedPoints = (new TaggedPointReader($attributes, $errors))->read($container);
         $operations = (new OperationReader($assembler))->read($this->parameter($container, 'operations'));
         $scheduledTasks = (new ScheduledTaskReader($attributes, $errors))->read($container);
+        $consoleCommands = (new ConsoleCommandReader($attributes, $errors))->read($container);
+        $scheduledPoints = array_map(static fn (PointId $point): string => $point->id, [...$scheduledTasks->items, ...$consoleCommands->items]);
+        sort($scheduledPoints, SORT_STRING);
 
         $extras = new CatalogExtras(
             $controllers,
@@ -70,7 +74,7 @@ final class CollectSloDefinitionsPass implements CompilerPassInterface
             MetricsParameters::httpIgnoredRoutes($container),
             [...$handlers->warnings, ...$taggedPoints->warnings],
             $controllerReader->serviceIds($container),
-            scheduledTasks: array_map(static fn (PointId $point): string => $point->id, $scheduledTasks->items),
+            scheduledTasks: $scheduledPoints,
         );
         $contents = $assembler->assemble(DefaultsReader::factory($container), $errors, $extras);
 
