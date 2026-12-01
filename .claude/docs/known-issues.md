@@ -515,3 +515,22 @@
 
 - PHP 8.6 deprecates `spl_object_hash()` (use `spl_object_id()`) and class constants named `NAMESPACE` (any case); the
   matrix of bundle-standard 4.3.0 runs 8.6, where a deprecation fails PHPUnit.
+
+## Symfony 8.2 (2026-11-30 UTC)
+
+- `#[AsEventListener]` priority defaults to `null` since 8.2 ("before"/"after" decide, 0 without them). Listeners whose
+  order matters declare the priority: `ScheduledTaskRunListener` has an explicit `priority: 0` (after the retry
+  listener at 100), and its test asserts the declared values.
+
+## Console command SLOs (1.5, 2026-12-01 UTC)
+
+- `InputInterface::isInteractive()` is not a TTY check: Symfony sets it false only for `-n` / quiet. Manual runs are
+  told by `stream_isatty(STDIN)`.
+- `CommandTester` fires no console events: a test that runs `messenger:consume` through it makes the nested
+  `RunCommandMessageHandler` `Application::run()` the top-level command (counted by both paths). Kernel tests run the
+  worker through `Application::run()` / `ApplicationTester` like `bin/console`.
+- Without `--no-reset` the worker resets services after each message, which empties `in-memory://` queues: the
+  reset-path kernel test uses the `durable-in-memory://` fixture transport.
+- The console guard against double counting is process-wide: while `ScheduledTaskRuns` has any pending run (a WeakMap
+  keyed by the message object, alive while the envelope is handled), no top-level console run starts. A unit test
+  that calls `start()` must keep the message referenced, or the entry is collected at once.

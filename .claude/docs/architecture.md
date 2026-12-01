@@ -167,7 +167,7 @@ good/bad, правила Prometheus, дашборды Grafana) поверх `met
 
 ## Задачи Scheduler (1.2)
 
-- Слои: `Application/Discovery/ScheduledTaskPoint` (билдер `PointId`, общий для DI и рантайма), `DependencyInjection/CompilerPass/Discovery/{ScheduledTaskReader,CommandName}`
+- Слои: `Application/Discovery/ScheduledTaskPoint` (билдер `PointId`, общий для DI и рантайма), `DependencyInjection/CompilerPass/Discovery/{ScheduledTaskReader,ConsoleCommandReader,CommandName}`
   (теги `scheduler.task` и `console.command` → `CatalogExtras::$scheduledTasks`), порт `Application/Port/ScheduledTaskRunWriterInterface` (+ `ScheduledTaskRunOutcome`) с
   адаптером `Infrastructure/MetricsBundle/MetricsScheduledTaskRunWriter`; рантайм (с 1.4) — `Infrastructure/Scheduler/ScheduledTaskRuns`
   (реестр запусков: старт, классификация, запись; `kernel.reset`), `ScheduledTaskRunMiddleware` (старт, перед `handle_message`),
@@ -178,6 +178,18 @@ good/bad, правила Prometheus, дашборды Grafana) поверх `met
   retry-слушателя на 100). Все три сервиса — только при классах scheduler (`ServiceCallMessage`) и messenger (`WorkerMessageReceivedEvent`).
 - Стратегия задач всегда B (`Auto` → dedicated), стратегия A для `PointType::ScheduledTask` не существует (`MetricBindingResolver`).
 - Правила Prometheus, Sloth и дашборд `slo-scheduled-tasks.json` — в разделах генерации ниже.
+
+## Консольные команды вне Messenger (1.5)
+
+- `Application/ScheduledTask/{ScheduledTaskRunTracker,ScheduledTaskRun}` — учёт запуска без Messenger (isMonitored, begin → `started`,
+  end → SLO-событие + `finished`; упавшие часы в end → только `finished` с 0.0); регистрируется всегда. `ScheduledTaskRuns` (Messenger) строится поверх него.
+- `Infrastructure/Console/ConsoleCommandRunListener` (COMMAND/TERMINATE на -2048) — стек кадров на процесс; run только у внешней команды,
+  при `Infrastructure/Console/ProcessEnvironmentInterface::isCli()`, без TTY на stdin (`PhpProcessEnvironment`: `stream_isatty(STDIN)`)
+  и без идущего Messenger-запуска задачи (`ScheduledTaskRuns::hasRunInProgress()`, nullOnInvalid — без Messenger его нет); кадр — `ConsoleCommandFrame`; исход — финальный exit code (ERROR не слушаем).
+  Намеренно НЕ `kernel.reset`: воркер сбрасывает сервисы после каждого сообщения и потерял бы внешний кадр `messenger:consume`.
+- `DependencyInjection/CompilerPass/Discovery/ConsoleCommandReader` — `console.command` с `#[Slo]`/`#[IgnoreMonitoring]` на классе
+  → `command:<name>`; пропускает имена, которые уже даёт `ScheduledTaskReader` (`CommandName::schedulerCommandNames()`), иначе
+  `CatalogAssembler::declare()` удвоил бы SLO.
 
 ## Покрытие (`slo:coverage`, Task 11)
 

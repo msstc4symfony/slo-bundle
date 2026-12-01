@@ -2,9 +2,24 @@
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-01
+
+### Added
+
+- SLOs on console commands run outside Messenger (system cron, Kubernetes CronJob, CI).
+  - A container-registered command whose class declares `#[Slo]` or `#[IgnoreMonitoring]` is the scheduled-task
+    point `command:<name>`.
+  - It is measured when it is the top-level command of a CLI process and stdin is not a terminal.
+  - Outcome: exit code 0 is good, anything else is an error.
+  - It shares the run metrics, deadlines, unfinished-run rules, dashboards and the `scheduled_task` coverage kind.
+  - Runs nested in another command (`messenger:consume`) are left to the Messenger path, so nothing is counted twice.
+
 ### Changed
 
+- A Scheduler command task started from cron or by a CI job, outside Messenger, is now measured as well.
 - `ScheduledTaskRunListener` declares `priority: 0` on its listeners: Symfony 8.2 turned the default into `null`.
+- Internal: run bookkeeping moved from `ScheduledTaskRuns` to `ScheduledTaskRunTracker`, which has no Messenger
+  dependency.
 
 ## [1.4.1] - 2026-11-27
 
@@ -303,7 +318,8 @@
 - README: cleaning the series of retired revisions from the Redis storage; Messenger latency uses dedicated counters
   when the message short name is shared.
 
-[Unreleased]: https://github.com/msstc4symfony/slo-bundle/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/msstc4symfony/slo-bundle/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/msstc4symfony/slo-bundle/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/msstc4symfony/slo-bundle/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/msstc4symfony/slo-bundle/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/msstc4symfony/slo-bundle/compare/v1.2.0...v1.3.0

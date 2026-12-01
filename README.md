@@ -173,6 +173,32 @@ Events come from the metrics-bundle measurement observers, with the duration met
     on a worker (the container compilation log names the bus);
   - a Scheduler transport replaced by one with a retry strategy or a failure transport: retries of a
     `RedispatchMessage` to a sync transport each count as a final run, and its replay as a run.
+- Console commands run outside Messenger (system cron, Kubernetes CronJob, CI, deploy hooks).
+  - What becomes a point: a console command registered in the container whose class declares `#[Slo]` (or
+    `#[IgnoreMonitoring]`) is the scheduled-task point `command:<command name>`. It is the same point as when Scheduler
+    runs the command, so one `#[Slo]` covers both paths.
+  - Coverage is opt-in: commands without either attribute are no points.
+  - On Symfony 8.1+ a class-level `#[Slo]` applies to every command a class defines on its methods.
+  - What is measured: a run when the command is the top-level command of a `bin/console` process (CLI SAPI),
+    standard input is not a terminal and no Messenger task run is in progress in the process.
+    - A run from an interactive shell or `docker exec -it` is not measured; `-n` does not change that.
+    - A run with stdin redirected or piped (`< file`, `echo y |`) counts as unattended and is measured, including
+      `ApplicationTester` runs in a test suite whose kernel has the bundle enabled.
+    - A command run by a synchronous `RunCommandMessage` (in an app server with the CLI SAPI such as RoadRunner or
+      Swoole, a job runtime, an inline dispatch) is left to the Messenger path, so it counts once.
+    - A command nested in another command is not measured here. Inside `messenger:consume`, the Messenger path above
+      measures it once.
+  - Outcome: the final exit code after every other listener. 0 is good; anything else, including an uncaught
+    exception, is an error event; there are no expected failures.
+  - The duration comes from the bundle's own timer, and the run metrics and unfinished runs work as for Scheduler tasks.
+    A process killed by SIGKILL or OOM counts as unfinished after its deadline.
+  - Limits:
+    - the command name must be the one Symfony registers the command under: a name changed with `setName()` at runtime
+      is not in the catalog and is silently not measured;
+    - a command added to the `Application` by hand, or run through `$command->run()` (no console events), is not
+      measured;
+  - Short CLI processes need a metrics storage shared across processes (Redis): with an in-memory storage their
+    counters die with the process.
 - Logic actions: through the [`slo-bridge-logic`](https://github.com/msstc4symfony/slo-bridge-logic) package, see [Bridges](#bridges-and-measurement-points).
 
 ## Classification of events
@@ -185,7 +211,7 @@ Defaults, all overridable per SLO. An *eligible* event enters the denominator; *
 | Messenger message | final outcome of the envelope on its source transport: `handled` or `failed` without retry; `retried` and every event on a failure transport are not eligible | `failed` | only `handled` |
 | Logic action | action call | `error`; `expected_failure` is good | `success` and `expected_failure` |
 | Operation | finished handle | `error` | everything except `error` |
-| Scheduled task | final run outcome on a worker; retried and failure-transport runs are not eligible | `error`, `expected_failure` when `expectedFailureIsGood` is false, unfinished runs | `success` and `expected_failure`, plus unfinished runs |
+| Scheduled task | final run outcome on a worker or inline, or exit code of a top-level non-interactive console run; retried and failure-transport runs are not eligible | `error`, `expected_failure` when `expectedFailureIsGood` is false, unfinished runs | `success` and `expected_failure`, plus unfinished runs |
 
 - HTTP and Messenger: latency is eligible only for availability-good events, unless `Latency(includeErrors: true)`
   (then every availability-eligible event; `includeErrors` applies to HTTP routes only, elsewhere it is a compilation
@@ -496,6 +522,11 @@ few public methods of the types below that carry `@internal` (helpers of discove
   events where they had none, and their run metrics appear. Replays from a failure transport no longer write run
   metrics. The bundle adds two middlewares to every bus (first, and right before `handle_message`); a bus without
   `handle_message` (default middleware disabled) no longer measures scheduled tasks, also on a worker.
+- 1.5 measures console commands run outside Messenger.
+  - A command whose class has `#[Slo]`, including a Scheduler command task, now also gets events from cron, CronJob
+    or CI runs without a terminal.
+  - Commands that newly declare `#[Slo]` become `scheduled_task` points, so regenerate the rules
+    (`slo:generate --check` reports drift for new points).
 - metrics-bundle 2.3.0 is the minimum; with an older metrics-bundle the container does not compile.
 - A change of event semantics (threshold, classification, point type) changes the `revision`; the SLI of the new
   revision warms up for one window while the generated rules ignore the old one. Regenerate and commit the rules
