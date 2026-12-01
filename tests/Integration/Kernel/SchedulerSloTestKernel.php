@@ -7,6 +7,7 @@ namespace Msstc4Symfony\SloBundle\Test\Integration\Kernel;
 use Msstc4Symfony\MetricsBundle\MetricsBundle;
 use Msstc4Symfony\SloBundle\SloBundle;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\CleanupTask;
+use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\DurableInMemoryTransportFactory;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\FailAfterHandlingMiddleware;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\RedispatchedTask;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\RefusingWorkerListener;
@@ -34,6 +35,8 @@ final class SchedulerSloTestKernel extends Kernel
     public const ASYNC = 'async';
 
     public const FAILED = 'failed';
+
+    public const DURABLE = 'durable';
 
     public const SYNC = 'sync';
 
@@ -74,6 +77,7 @@ final class SchedulerSloTestKernel extends Kernel
                     self::ASYNC => ['dsn' => 'in-memory://', 'retry_strategy' => ['max_retries' => 1, 'delay' => 0]],
                     self::FAILED => 'in-memory://',
                     self::SYNC => 'sync://',
+                    self::DURABLE => 'durable-in-memory://',
                 ],
                 'routing' => [ServiceCallMessage::class => self::ASYNC, RunCommandMessage::class => self::ASYNC],
                 'default_bus' => 'messenger.bus.default',
@@ -90,6 +94,7 @@ final class SchedulerSloTestKernel extends Kernel
 
         $services = $container->services()->defaults()->autowire()->autoconfigure();
         $services->set(CleanupTask::class);
+        $services->set(DurableInMemoryTransportFactory::class);
         $services->set(RedispatchedTask::class);
         $services->set(SyncTask::class);
         $services->set(FailAfterHandlingMiddleware::class);

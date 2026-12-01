@@ -146,10 +146,7 @@ return static function (ContainerConfigurator $container): void {
     $services->set(PhpProcessEnvironment::class);
     $services->alias(ProcessEnvironmentInterface::class, PhpProcessEnvironment::class);
     // Listens through #[AsEventListener], picked up by autoconfiguration.
-    $services->set(ConsoleCommandRunListener::class)
-        ->arg('$logger', service(FailSafeLogger::class))
-        ->tag('kernel.reset', ['method' => 'reset'])
-    ;
+    $services->set(ConsoleCommandRunListener::class)->arg('$logger', service(FailSafeLogger::class));
     if (class_exists(ServiceCallMessage::class) && class_exists(WorkerMessageReceivedEvent::class)) {
         $services->set(ScheduledTaskRuns::class)
             ->arg('$logger', service(FailSafeLogger::class))

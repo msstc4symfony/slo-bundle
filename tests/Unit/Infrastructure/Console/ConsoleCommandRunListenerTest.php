@@ -9,6 +9,7 @@ use Msstc4Symfony\SloBundle\Application\Attribute\Slo;
 use Msstc4Symfony\SloBundle\Application\Discovery\CatalogAssembler;
 use Msstc4Symfony\SloBundle\Application\Discovery\ScheduledTaskPoint;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunOutcome;
+use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
 use Msstc4Symfony\SloBundle\Infrastructure\Console\ConsoleCommandRunListener;
 use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
@@ -18,6 +19,7 @@ use Msstc4Symfony\SloBundle\Test\Unit\Infrastructure\Scheduler\RecordingRunWrite
 use Msstc4Symfony\SloBundle\Test\Unit\Infrastructure\Symfony\RecordingLogger;
 use Override;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
@@ -40,20 +42,17 @@ final class ConsoleCommandRunListenerTest extends TestCase
 
     private EventDispatcher $dispatcher;
 
+    private CompiledSloCatalog $catalog;
+
     #[Override]
     protected function setUp(): void
     {
-        $catalog = CatalogFixture::build(static function (CatalogAssembler $assembler): void {
+        $this->catalog = CatalogFixture::build(static function (CatalogAssembler $assembler): void {
             $assembler->declare(ScheduledTaskPoint::forCommand('app:close-day'), new Slo('close-day.run', [new Availability(99)], deadline: '2m'));
         });
-        $this->writer = new RecordingRunWriter();
         $this->environment = new FakeProcessEnvironment();
         $this->logger = new RecordingLogger();
-        $tracker = new ScheduledTaskRunTracker($catalog, new RecordingEventRecorder(), $this->writer, new FakeClock(0), $this->logger);
-        $this->listener = new ConsoleCommandRunListener($tracker, $this->environment, $this->logger);
-        $this->dispatcher = new EventDispatcher();
-        $this->dispatcher->addListener(ConsoleEvents::COMMAND, $this->listener->onCommand(...), -2048);
-        $this->dispatcher->addListener(ConsoleEvents::TERMINATE, $this->listener->onTerminate(...), -2048);
+        $this->listen(new RecordingRunWriter(), $this->logger);
     }
 
     public function testNonInteractiveTopLevelRunIsMeasured(): void
@@ -127,7 +126,10 @@ final class ConsoleCommandRunListenerTest extends TestCase
         self::assertSame([['started', self::TASK]], $this->writer->calls);
 
         $this->terminate($outer, 0);
-        self::assertSame(['finished', self::TASK, ScheduledTaskRunOutcome::Success, 0.0], $this->writer->calls[1]);
+        self::assertSame([
+            ['started', self::TASK],
+            ['finished', self::TASK, ScheduledTaskRunOutcome::Success, 0.0],
+        ], $this->writer->calls);
     }
 
     public function testADisabledCommandIsNoRun(): void
@@ -140,6 +142,7 @@ final class ConsoleCommandRunListenerTest extends TestCase
         $this->runCommand($command, ConsoleCommandEvent::RETURN_CODE_DISABLED);
 
         self::assertSame([], $this->writer->calls);
+        self::assertSame([], $this->logger->records);
     }
 
     public function testAListenerChangingTheExitCodeIsRespected(): void
@@ -150,7 +153,10 @@ final class ConsoleCommandRunListenerTest extends TestCase
 
         $this->runCommand(new Command('app:close-day'), 1);
 
-        self::assertSame(['finished', self::TASK, ScheduledTaskRunOutcome::Success, 0.0], $this->writer->calls[1]);
+        self::assertSame([
+            ['started', self::TASK],
+            ['finished', self::TASK, ScheduledTaskRunOutcome::Success, 0.0],
+        ], $this->writer->calls);
     }
 
     public function testUnmonitoredCommandWritesNothing(): void
@@ -161,20 +167,41 @@ final class ConsoleCommandRunListenerTest extends TestCase
         self::assertSame([], $this->logger->records);
     }
 
-    public function testResetForgetsOpenFrames(): void
+    public function testAThrowingStartIsLoggedAndTheFrameStillBalances(): void
     {
-        $stale = new Command('app:close-day');
-        $this->start($stale);
+        $trackerLogger = new ThrowingLogger();
+        $this->listen(new RecordingRunWriter(failOnStarted: true), $trackerLogger);
 
-        $this->listener->reset();
-        $this->terminate($stale, 0);
         $this->runCommand(new Command('app:close-day'), 0);
+        self::assertSame([], $this->writer->calls);
+        self::assertSame([['warning', ScheduledTaskRunTracker::NOT_RECORDED]], $this->logger->records);
 
-        self::assertSame([
-            ['started', self::TASK],
-            ['started', self::TASK],
-            ['finished', self::TASK, ScheduledTaskRunOutcome::Success, 0.0],
-        ], $this->writer->calls);
+        $trackerLogger->throwing = false;
+        $this->runCommand(new Command('app:close-day'), 0);
+        self::assertSame([['finished', self::TASK, ScheduledTaskRunOutcome::Success, 0.0]], $this->writer->calls);
+    }
+
+    public function testAThrowingFinishIsLoggedAndTheFrameStillBalances(): void
+    {
+        $trackerLogger = new ThrowingLogger();
+        $this->listen(new RecordingRunWriter(failOnFinished: true), $trackerLogger);
+
+        $this->runCommand(new Command('app:close-day'), 1);
+        self::assertSame([['warning', ScheduledTaskRunTracker::NOT_RECORDED]], $this->logger->records);
+
+        $trackerLogger->throwing = false;
+        $this->runCommand(new Command('app:close-day'), 0);
+        self::assertSame([['started', self::TASK], ['started', self::TASK]], $this->writer->calls);
+    }
+
+    private function listen(RecordingRunWriter $writer, LoggerInterface $trackerLogger): void
+    {
+        $this->writer = $writer;
+        $tracker = new ScheduledTaskRunTracker($this->catalog, new RecordingEventRecorder(), $writer, new FakeClock(0), $trackerLogger);
+        $this->listener = new ConsoleCommandRunListener($tracker, $this->environment, $this->logger);
+        $this->dispatcher = new EventDispatcher();
+        $this->dispatcher->addListener(ConsoleEvents::COMMAND, $this->listener->onCommand(...), -2048);
+        $this->dispatcher->addListener(ConsoleEvents::TERMINATE, $this->listener->onTerminate(...), -2048);
     }
 
     private function runCommand(Command $command, int $exitCode): void

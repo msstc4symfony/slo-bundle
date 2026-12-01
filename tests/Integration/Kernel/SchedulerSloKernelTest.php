@@ -99,7 +99,7 @@ final class SchedulerSloKernelTest extends KernelTestCase
         Clock::set(new MockClock('2026-11-25 10:00:00 UTC'));
         $task = RedispatchedTask::class . '::__invoke';
 
-        $this->consume('scheduler_redispatch', 1, 120);
+        $this->consume('scheduler_redispatch', 1, 120, noReset: true);
 
         self::assertSame([], $this->runs());
         self::assertCount(1, $this->transport(SchedulerSloTestKernel::ASYNC)->get());
@@ -119,7 +119,7 @@ final class SchedulerSloKernelTest extends KernelTestCase
         CleanupTask::$failing = true;
 
         $this->dispatch(new ServiceCallMessage(CleanupTask::class));
-        $this->consume(SchedulerSloTestKernel::ASYNC, 2);
+        $this->consume(SchedulerSloTestKernel::ASYNC, 2, noReset: true);
 
         self::assertSame([], $this->transport(SchedulerSloTestKernel::ASYNC)->get());
         self::assertCount(1, $this->transport(SchedulerSloTestKernel::FAILED)->get());
@@ -138,7 +138,7 @@ final class SchedulerSloKernelTest extends KernelTestCase
     {
         CleanupTask::$failing = true;
         $this->dispatch(new ServiceCallMessage(CleanupTask::class));
-        $this->consume(SchedulerSloTestKernel::ASYNC, 2);
+        $this->consume(SchedulerSloTestKernel::ASYNC, 2, noReset: true);
         $before = $this->counts();
         CleanupTask::$failing = false;
 
@@ -226,7 +226,7 @@ final class SchedulerSloKernelTest extends KernelTestCase
         SyncPartnersCommand::$failing = true;
 
         $this->dispatch(new RunCommandMessage((string) new ArrayInput(['command' => 'app:sync-partners', '--full' => true])));
-        $this->consume(SchedulerSloTestKernel::ASYNC, 2);
+        $this->consume(SchedulerSloTestKernel::ASYNC, 2, noReset: true);
 
         self::assertSame(['partners.sync|availability|bad' => 1], $this->counts());
         self::assertSame(1, $this->runs()['finished_total|' . self::SYNC . '|error'] ?? 0);
@@ -234,10 +234,29 @@ final class SchedulerSloKernelTest extends KernelTestCase
         self::assertSame(2, $this->runs()['started_total|' . self::SYNC] ?? 0);
     }
 
+    /**
+     * The worker resets services after each message; the console listener's outer messenger:consume frame must survive it.
+     */
+    public function testEveryCommandTaskAResettingWorkerConsumesIsCountedOnce(): void
+    {
+        $message = new RunCommandMessage((string) new ArrayInput(['command' => 'app:sync-partners']));
+        $this->dispatch($message, [new TransportNamesStamp([SchedulerSloTestKernel::DURABLE])]);
+        $this->dispatch($message, [new TransportNamesStamp([SchedulerSloTestKernel::DURABLE])]);
+
+        $this->consume(SchedulerSloTestKernel::DURABLE, 2);
+
+        self::assertSame(['partners.sync|availability|good' => 2], $this->counts());
+        self::assertSame([
+            'duration_seconds_count|' . self::SYNC . '|success' => 2,
+            'finished_total|' . self::SYNC . '|success' => 2,
+            'started_total|' . self::SYNC => 2,
+        ], $this->runs());
+    }
+
     public function testUnmonitoredTaskWritesNoRunMetrics(): void
     {
         $this->dispatch(new ServiceCallMessage(UnmonitoredTask::class));
-        $this->consume(SchedulerSloTestKernel::ASYNC, 1);
+        $this->consume(SchedulerSloTestKernel::ASYNC, 1, noReset: true);
 
         self::assertSame([], $this->transport(SchedulerSloTestKernel::ASYNC)->get());
         self::assertSame([], $this->runs());
@@ -263,17 +282,22 @@ final class SchedulerSloKernelTest extends KernelTestCase
     /**
      * @param positive-int $limit
      * @param positive-int $timeLimit
+     * @param bool $noReset the worker otherwise resets services after each message and at stop, which empties
+     *                      in-memory:// transports: a queued retry or a redispatched message is lost
      */
-    private function consume(string $transport, int $limit, int $timeLimit = 10): void
+    private function consume(string $transport, int $limit, int $timeLimit = 10, bool $noReset = false): void
     {
-        // Through Application::run(), as bin/console does: the worker is then the outer console command, so
+        // Through Application::run(), as bin/console does: messenger:consume is then the outer console command, so
         // ConsoleCommandRunListener leaves a RunCommandMessage task to the Messenger path.
-        // Without --no-reset the worker resets the in-memory transport after each message and drops the retry.
         $application = $this->application();
         $application->setAutoExit(false);
 
+        $input = ['command' => 'messenger:consume', 'receivers' => [$transport], '--limit' => $limit, '--time-limit' => $timeLimit];
+        if ($noReset) {
+            $input['--no-reset'] = null;
+        }
         $consume = new ApplicationTester($application);
-        $consume->run(['command' => 'messenger:consume', 'receivers' => [$transport], '--limit' => $limit, '--time-limit' => $timeLimit, '--no-reset' => null]);
+        $consume->run($input);
         $consume->assertCommandIsSuccessful();
     }
 

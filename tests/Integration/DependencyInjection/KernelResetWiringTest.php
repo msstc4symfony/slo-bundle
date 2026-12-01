@@ -7,7 +7,6 @@ namespace Msstc4Symfony\SloBundle\Test\Integration\DependencyInjection;
 use Msstc4Symfony\SloBundle\Application\Evaluation\RecordEvent\Action as RecordEventAction;
 use Msstc4Symfony\SloBundle\Application\Operation\OperationMonitor;
 use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
-use Msstc4Symfony\SloBundle\Infrastructure\Console\ConsoleCommandRunListener;
 use Msstc4Symfony\SloBundle\Infrastructure\MetricsBundle\DeliveryStatusMapper;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRuns;
 use Msstc4Symfony\SloBundle\Infrastructure\Symfony\RoutePointIndex;
@@ -28,7 +27,7 @@ final class KernelResetWiringTest extends TestCase
      */
     public static function resettableServiceProvider(): iterable
     {
-        foreach ([CompiledSloCatalog::class, RecordEventAction::class, RoutePointIndex::class, DeliveryStatusMapper::class, OperationMonitor::class, ConsoleCommandRunListener::class] as $class) {
+        foreach ([CompiledSloCatalog::class, RecordEventAction::class, RoutePointIndex::class, DeliveryStatusMapper::class, OperationMonitor::class] as $class) {
             yield $class => [$class];
         }
         // Registered only with symfony/scheduler and symfony/messenger installed.

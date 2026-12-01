@@ -9,24 +9,24 @@ use Msstc4Symfony\SloBundle\Application\Port\ProcessEnvironmentInterface;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunOutcome;
 use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRun;
 use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRunTracker;
-use Override;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
-use Symfony\Contracts\Service\ResetInterface;
 use Throwable;
 
 /**
  * Measures the top-level command of a bin/console process without a terminal on stdin (cron, systemd timer, CI)
  * as a scheduled-task run. Nested commands (Application::doRun() from a command) keep a frame but are never runs.
  * Listens last, so a command another listener disabled is no run and a rewritten exit code is the one recorded.
+ * Deliberately not reset: a worker resets services after each message, which would drop the outer messenger:consume
+ * frame; TERMINATE balances the stack, and a leaked frame only suppresses measurement.
  *
  * @internal
  */
-final class ConsoleCommandRunListener implements ResetInterface
+final class ConsoleCommandRunListener
 {
     /** @var list<array{?Command, ?ScheduledTaskRun}> */
     private array $frames = [];
@@ -68,12 +68,6 @@ final class ConsoleCommandRunListener implements ResetInterface
         } catch (Throwable $e) {
             $this->logger->warning(ScheduledTaskRunTracker::NOT_RECORDED, ['task' => $run->point->id, 'exception' => $e]);
         }
-    }
-
-    #[Override]
-    public function reset(): void
-    {
-        $this->frames = [];
     }
 
     private function begin(ConsoleCommandEvent $event, ?Command $command): ?ScheduledTaskRun
