@@ -25,7 +25,7 @@ use Throwable;
  */
 final readonly class ScheduledTaskRunTracker
 {
-    private const NOT_RECORDED = 'Scheduled task run was not recorded.';
+    public const NOT_RECORDED = 'Scheduled task run was not recorded.';
 
     public function __construct(
         private SloCatalogInterface $catalog,
@@ -55,7 +55,13 @@ final readonly class ScheduledTaskRunTracker
         if (!$this->isMonitored($point)) {
             return null;
         }
-        $run = new ScheduledTaskRun($point, $this->clock->now());
+        try {
+            $run = new ScheduledTaskRun($point, $this->clock->now());
+        } catch (Throwable $e) {
+            $this->warn($point, $e);
+
+            return null;
+        }
         try {
             $this->runs->started($point);
         } catch (Throwable $e) {

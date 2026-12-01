@@ -182,6 +182,6 @@ final class ScheduledTaskRuns implements ResetInterface
 
     private function warn(?PointId $point, Throwable $e): void
     {
-        $this->logger->warning('Scheduled task run was not recorded.', ['task' => $point?->id, 'exception' => $e]);
+        $this->logger->warning(ScheduledTaskRunTracker::NOT_RECORDED, ['task' => $point?->id, 'exception' => $e]);
     }
 }

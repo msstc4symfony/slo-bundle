@@ -19,6 +19,7 @@ use Msstc4Symfony\SloBundle\Infrastructure\ScheduledTask\ScheduledTaskRunTracker
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Operation\FakeClock;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Operation\ThrowingCatalog;
+use Msstc4Symfony\SloBundle\Test\Unit\Application\Operation\ThrowingClock;
 use Msstc4Symfony\SloBundle\Test\Unit\Infrastructure\Scheduler\RecordingEventRecorder;
 use Msstc4Symfony\SloBundle\Test\Unit\Infrastructure\Scheduler\RecordingRunWriter;
 use Msstc4Symfony\SloBundle\Test\Unit\Infrastructure\Symfony\RecordingLogger;
@@ -126,6 +127,16 @@ final class ScheduledTaskRunTrackerTest extends TestCase
     {
         $writer = new RecordingRunWriter();
         $tracker = new ScheduledTaskRunTracker(new ThrowingCatalog(), $this->recorder, $writer, $this->clock, $this->logger);
+
+        self::assertNull($tracker->begin($this->point()));
+        self::assertSame([], $writer->calls);
+        self::assertSame([['warning', 'Scheduled task run was not recorded.']], $this->logger->records);
+    }
+
+    public function testFailingClockIsLoggedAndIsNoRun(): void
+    {
+        $writer = new RecordingRunWriter();
+        $tracker = new ScheduledTaskRunTracker($this->catalog, $this->recorder, $writer, new ThrowingClock(), $this->logger);
 
         self::assertNull($tracker->begin($this->point()));
         self::assertSame([], $writer->calls);
