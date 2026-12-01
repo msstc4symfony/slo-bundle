@@ -22,6 +22,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Messenger\RunCommandMessage;
+use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
@@ -265,9 +266,14 @@ final class SchedulerSloKernelTest extends KernelTestCase
      */
     private function consume(string $transport, int $limit, int $timeLimit = 10): void
     {
+        // Through Application::run(), as bin/console does: the worker is then the outer console command, so
+        // ConsoleCommandRunListener leaves a RunCommandMessage task to the Messenger path.
         // Without --no-reset the worker resets the in-memory transport after each message and drops the retry.
-        $consume = new CommandTester($this->application()->find('messenger:consume'));
-        $consume->execute(['receivers' => [$transport], '--limit' => $limit, '--time-limit' => $timeLimit, '--no-reset' => null]);
+        $application = $this->application();
+        $application->setAutoExit(false);
+
+        $consume = new ApplicationTester($application);
+        $consume->run(['command' => 'messenger:consume', 'receivers' => [$transport], '--limit' => $limit, '--time-limit' => $timeLimit, '--no-reset' => null]);
         $consume->assertCommandIsSuccessful();
     }
 

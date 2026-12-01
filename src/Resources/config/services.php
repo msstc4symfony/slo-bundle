@@ -27,6 +27,7 @@ use Msstc4Symfony\SloBundle\Application\Port\GrafanaFileBuilderInterface;
 use Msstc4Symfony\SloBundle\Application\Port\MonotonicClockInterface;
 use Msstc4Symfony\SloBundle\Application\Port\OperationMonitorInterface;
 use Msstc4Symfony\SloBundle\Application\Port\PrecomputedRevisionsInterface;
+use Msstc4Symfony\SloBundle\Application\Port\ProcessEnvironmentInterface;
 use Msstc4Symfony\SloBundle\Application\Port\RouteCatalogInterface;
 use Msstc4Symfony\SloBundle\Application\Port\RoutePointIndexInterface;
 use Msstc4Symfony\SloBundle\Application\Port\RuleFileBuilderInterface;
@@ -39,6 +40,8 @@ use Msstc4Symfony\SloBundle\Domain\Service\RevisionCalculator;
 use Msstc4Symfony\SloBundle\Infrastructure\Alertmanager\AlertmanagerFileBuilder;
 use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
 use Msstc4Symfony\SloBundle\Infrastructure\Clock\HrtimeClock;
+use Msstc4Symfony\SloBundle\Infrastructure\Console\ConsoleCommandRunListener;
+use Msstc4Symfony\SloBundle\Infrastructure\Console\PhpProcessEnvironment;
 use Msstc4Symfony\SloBundle\Infrastructure\Filesystem\FileWriter;
 use Msstc4Symfony\SloBundle\Infrastructure\Grafana\GrafanaFileBuilder;
 use Msstc4Symfony\SloBundle\Infrastructure\Logging\FailSafeLogger;
@@ -139,6 +142,13 @@ return static function (ContainerConfigurator $container): void {
     $services->alias(ScheduledTaskRunWriterInterface::class, MetricsScheduledTaskRunWriter::class);
     $services->set(ScheduledTaskRunTracker::class)
         ->arg('$logger', service(FailSafeLogger::class))
+    ;
+    $services->set(PhpProcessEnvironment::class);
+    $services->alias(ProcessEnvironmentInterface::class, PhpProcessEnvironment::class);
+    // Listens through #[AsEventListener], picked up by autoconfiguration.
+    $services->set(ConsoleCommandRunListener::class)
+        ->arg('$logger', service(FailSafeLogger::class))
+        ->tag('kernel.reset', ['method' => 'reset'])
     ;
     if (class_exists(ServiceCallMessage::class) && class_exists(WorkerMessageReceivedEvent::class)) {
         $services->set(ScheduledTaskRuns::class)
