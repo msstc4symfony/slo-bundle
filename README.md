@@ -43,12 +43,7 @@ are counted as `symfony_slo_events_total` through its storage and exported on it
 
 ## Installation
 
-The packages are not on Packagist yet, so register their GitHub repositories first:
-
 ```sh
-composer config repositories.msstc4symfony-sql-labeller vcs https://github.com/msstc4symfony/sql-labeller
-composer config repositories.msstc4symfony-metrics vcs https://github.com/msstc4symfony/metrics-bundle
-composer config repositories.msstc4symfony-slo vcs https://github.com/msstc4symfony/slo-bundle
 composer require msstc4symfony/slo-bundle
 ```
 

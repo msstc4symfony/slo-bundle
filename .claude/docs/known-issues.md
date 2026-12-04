@@ -30,7 +30,7 @@
   машине < 8.4.28): для локальной установки `--ignore-platform-req=php`.
 - **metrics-bundle 2.3.0 выпущен 2026-11-22 UTC** (тег `v2.3.0`), `composer-ci.lock` пересобран на него.
   Git-ignored `composer-local.json` (path-репозитории `../metrics-bundle` как `2.3.0`, `../sql-labeller` как `1.0.0`)
-  остаётся для работы с соседними чекаутами. Пакеты семейства не на Packagist: ставятся через vcs-репозитории.
+  остаётся для работы с соседними чекаутами. Пакеты семейства на Packagist с 2026-12-04 UTC; vcs-записей в composer*.json больше нет.
 - **Symfony 7.4: `AbstractBundle`-расширение в голом `ContainerBuilder`** читает `kernel.environment` и
   `kernel.build_dir` (`ExtensionTrait::executeConfiguratorCallback`); на 8.x — нет. Локально (Symfony 8) тест зелёный,
   в CI ячейки 7.4 падают с `ParameterNotFoundException`: юнит-тесты конфигурации задают оба параметра.
