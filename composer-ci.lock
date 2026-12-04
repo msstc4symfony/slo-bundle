@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b853e6fffbfd91337fc11a63269beab7",
+    "content-hash": "5239ac0d77aa4f82b11d9e65ac192e11",
     "packages": [
         {
             "name": "monolog/monolog",
@@ -7473,7 +7473,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-19T10:31:11+00:00"
+            "time": "2026-11-19T10:31:11+00:00",
+            "published-time": "2026-11-19T10:31:27+00:00"
         },
         {
             "name": "phpstan/phpstan-strict-rules",
@@ -12836,5 +12837,5 @@
         "composer-runtime-api": ">=2.2"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }
