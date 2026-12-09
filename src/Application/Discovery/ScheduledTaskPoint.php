@@ -25,6 +25,11 @@ final class ScheduledTaskPoint
     public const MESSAGE_PREFIX = 'message:';
 
     /**
+     * Symfony Scheduler names the transport of schedule `<name>` `scheduler_<name>`.
+     */
+    public const SCHEDULER_TRANSPORT_PREFIX = 'scheduler_';
+
+    /**
      * @param non-empty-string $serviceId
      * @param non-empty-string $method
      */
@@ -47,5 +52,15 @@ final class ScheduledTaskPoint
     public static function forMessage(string $class): PointId
     {
         return PointId::of(PointType::ScheduledTask, self::MESSAGE_PREFIX . $class);
+    }
+
+    /**
+     * A service task of a service id starting with `message:` is no message task: a class name never holds `::`.
+     */
+    public static function isMessage(PointId $point): bool
+    {
+        return $point->type === PointType::ScheduledTask
+            && str_starts_with($point->id, self::MESSAGE_PREFIX)
+            && !str_contains($point->id, '::');
     }
 }

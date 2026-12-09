@@ -278,8 +278,18 @@ final class ActionTest extends TestCase
         $output = $this->validate($catalog, 60);
 
         self::assertSame([
-            'scheduled task "message:App\\Message\\Bare" of SLO "bare.run" has no stopped-after interval: a hand-built schedule cannot be read, declare stoppedAfter',
+            'SLO bare.run: scheduled task message:App\\Message\\Bare has no stopped-after interval; a hand-built schedule cannot be read, declare stoppedAfter',
         ], $output->warnings);
+    }
+
+    public function testMessagePrefixOnAPointThatIsNoMessageTaskDoesNotWarn(): void
+    {
+        $catalog = CatalogFixture::build(function ($assembler): void {
+            $assembler->declare(PointId::of(PointType::LogicAction, 'message:send'), new Slo('send.run', [new Availability(99)]));
+            $assembler->declare($this->task('message:mailer::__invoke'), new Slo('mailer.run', [new Availability(99)], deadline: '5m'));
+        });
+
+        self::assertSame([], $this->validate($catalog, 60)->warnings);
     }
 
     public function testSchedulerBoundHandlerOfAnUnmarkedSloMessageWarns(): void

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Msstc4Symfony\SloBundle\Test\Integration\Kernel;
 
 use Closure;
+use Msstc4Symfony\SloBundle\Application\Discovery\HandlerInfo;
 use Msstc4Symfony\SloBundle\Domain\Entity\SloDefinition;
 use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
@@ -58,6 +59,9 @@ final class MessageTaskDiscoveryTest extends KernelTestCase
         self::assertSame(25 * 60, $stoppedAfter->minutes);
         self::assertSame([], $catalog->forPoint(PointId::of(PointType::MessengerMessage, SyncPrices::class)));
         self::assertSame(['message:' . IgnoredTaskMessage::class, 'message:' . SyncPrices::class], $catalog->extras()->scheduledTasks);
+        $handled = array_map(static fn (HandlerInfo $handler): string => $handler->messageClass, $catalog->extras()->handlers);
+        self::assertContains(PlainMessage::class, $handled);
+        self::assertSame([], array_intersect([SyncPrices::class, IgnoredTaskMessage::class], $handled), 'a marked message has no Messenger handler info');
     }
 
     public function testUnmarkedMessageStaysAMessengerPoint(): void
@@ -82,6 +86,24 @@ final class MessageTaskDiscoveryTest extends KernelTestCase
         });
 
         self::assertSame([[IgnoredTaskMessage::class, SyncPrices::class]], $container->getDefinition(ScheduledTaskMessage::class)->getArguments());
+    }
+
+    public function testMarkedMessageClassIsAContainerResource(): void
+    {
+        $container = TestContainer::compile([], static function (ContainerBuilder $container): void {
+            $container->register(SyncPricesHandler::class, SyncPricesHandler::class)->addTag('messenger.message_handler');
+        });
+
+        self::assertContains('reflection.' . SyncPrices::class, array_map(strval(...), $container->getResources()), 'adding or removing the mark rebuilds a debug container');
+    }
+
+    public function testMarkedMessageIsNamedByItsCanonicalClassName(): void
+    {
+        $container = TestContainer::compile([], static function (ContainerBuilder $container): void {
+            $container->register(SyncPricesHandler::class, SyncPricesHandler::class)->addTag('messenger.message_handler', ['handles' => '\\' . SyncPrices::class]);
+        });
+
+        self::assertSame([[SyncPrices::class]], $container->getDefinition(ScheduledTaskMessage::class)->getArguments());
     }
 
     public function testSloOnTwoHandlersOfAMarkedMessageFails(): void

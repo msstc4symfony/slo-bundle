@@ -36,9 +36,9 @@ final readonly class HandlerReader
     /**
      * @param list<non-empty-string> $failureTransports
      *
-     * @return ReadResult<HandlerInfo> handlers sorted by handler and message
+     * @return HandlerReadResult handlers sorted by handler and message
      */
-    public function read(ContainerBuilder $container, array $failureTransports): ReadResult
+    public function read(ContainerBuilder $container, array $failureTransports): HandlerReadResult
     {
         $found = [];
         /** @var array<non-empty-string, array<non-empty-string, bool>> $byMessage message => handler "Class::method" => declares #[Slo] */
@@ -65,7 +65,7 @@ final readonly class HandlerReader
                     if (isset($byMessage[$message][$handlerKey])) {
                         continue;
                     }
-                    $task = $this->markedTask($message);
+                    $task = $this->markedTask($container, $message);
                     $point = $task !== null ? ScheduledTaskPoint::forMessage($task) : PointId::of(PointType::MessengerMessage, $message);
                     $onMethod = $this->attributes->apply($point, $reflection);
                     $onClass = $this->attributes->apply($point, $class);
@@ -85,10 +85,15 @@ final readonly class HandlerReader
         $handlers = $this->classify($found, MessengerRouting::fromContainer($container, $failureTransports, array_keys($byMessage)));
         usort($handlers, static fn (HandlerInfo $a, HandlerInfo $b): int => [$a->handlerClass, $a->messageClass] <=> [$b->handlerClass, $b->messageClass]);
         ksort($byMessage, SORT_STRING);
-        $messageTasks = array_values(array_filter($tasks, $this->checkConcreteTask(...)));
+        $messageTasks = [];
+        foreach ($tasks as $task) {
+            if ($this->checkConcreteTask($task)) {
+                $messageTasks[] = $task;
+            }
+        }
         sort($messageTasks, SORT_STRING);
 
-        return new ReadResult($handlers, $this->check($byMessage, $tasks), $messageTasks);
+        return new HandlerReadResult($handlers, $this->check($byMessage, $tasks), $messageTasks);
     }
 
     /**
@@ -195,17 +200,18 @@ final readonly class HandlerReader
     }
 
     /**
+     * Reflected through the container so the class file is a resource: adding or removing the mark rebuilds a debug
+     * container. The canonical name is the one runtime sees as `$message::class`.
+     *
      * @param non-empty-string $message
      *
      * @return class-string|null the message class when it is marked #[ScheduledTask]
      */
-    private function markedTask(string $message): ?string
+    private function markedTask(ContainerBuilder $container, string $message): ?string
     {
-        if (!class_exists($message) && !interface_exists($message)) {
-            return null;
-        }
+        $class = $container->getReflectionClass($message, false);
 
-        return (new ReflectionClass($message))->getAttributes(ScheduledTask::class) !== [] ? $message : null;
+        return $class instanceof ReflectionClass && $class->getAttributes(ScheduledTask::class) !== [] ? $class->getName() : null;
     }
 
     /**

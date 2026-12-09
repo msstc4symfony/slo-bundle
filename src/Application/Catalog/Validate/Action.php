@@ -184,11 +184,8 @@ final readonly class Action
         $warnings = [];
         foreach ($this->catalog->all() as $definition) {
             foreach ($definition->points() as $point) {
-                if (!str_starts_with($point->id, ScheduledTaskPoint::MESSAGE_PREFIX)) {
-                    continue;
-                }
-                if ($this->stoppedAfter->resolve($definition, $point)->source === StoppedAfterSource::None) {
-                    $warnings[] = \sprintf('scheduled task "%s" of SLO "%s" has no stopped-after interval: a hand-built schedule cannot be read, declare stoppedAfter', $point->id, $definition->name()->value);
+                if (ScheduledTaskPoint::isMessage($point) && $this->stoppedAfter->resolve($definition, $point)->source === StoppedAfterSource::None) {
+                    $warnings[] = \sprintf('SLO %s: scheduled task %s has no stopped-after interval; a hand-built schedule cannot be read, declare stoppedAfter', $definition->name()->value, $point->id);
                 }
             }
         }
@@ -203,7 +200,7 @@ final readonly class Action
     {
         $transports = [];
         foreach ($this->diagnostics->extras()->handlers as $handler) {
-            if ($handler->fromTransport !== null && str_starts_with($handler->fromTransport, 'scheduler_')) {
+            if ($handler->fromTransport !== null && str_starts_with($handler->fromTransport, ScheduledTaskPoint::SCHEDULER_TRANSPORT_PREFIX)) {
                 $transports[$handler->messageClass] ??= $handler->fromTransport;
             }
         }
