@@ -38,7 +38,7 @@ final class TaskMessageContext
     }
 
     /**
-     * AddScheduleMessengerPass redispatches when the attribute is truthy.
+     * AddScheduleMessengerPass redispatches when the attribute is truthy in PHP terms (so not for "", "0" or []).
      *
      * @param array<array-key, mixed> $tag
      *
@@ -48,7 +48,7 @@ final class TaskMessageContext
     {
         $transports = $tag['transports'] ?? null;
         if (\is_string($transports)) {
-            return $transports === '' ? null : $transports;
+            return $transports === '' || $transports === '0' ? null : $transports;
         }
         if (!\is_array($transports) || $transports === []) {
             return null;

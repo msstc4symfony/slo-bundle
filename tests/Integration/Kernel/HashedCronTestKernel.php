@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace Msstc4Symfony\SloBundle\Test\Integration\Kernel;
 
 use Msstc4Symfony\MetricsBundle\MetricsBundle;
-use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\CommandName;
+use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\ScheduledTaskReader;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\ScheduleInterval;
-use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\TaskMessageContext;
 use Msstc4Symfony\SloBundle\SloBundle;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\MidnightCommand;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\MidnightTasks;
@@ -60,13 +59,9 @@ final class HashedCronTestKernel extends Kernel
     {
         $container->addCompilerPass(new CallbackPass(static function (ContainerBuilder $container): void {
             $triggers = [];
-            foreach ($container->findTaggedServiceIds('scheduler.task') as $id => $tags) {
-                foreach ($tags as $tag) {
-                    $method = CommandName::tagMethod($tag);
-                    $command = CommandName::resolve($container, $id, $method);
-                    $expression = \is_array($tag) && \is_string($tag['expression'] ?? null) ? $tag['expression'] : '';
-                    $triggers[] = (string) ScheduleInterval::cronTrigger($expression, TaskMessageContext::of($command, $id, $method, \is_array($tag) ? $tag : []));
-                }
+            foreach (ScheduledTaskReader::tagContexts($container) as [$tag, $context]) {
+                $expression = \is_string($tag['expression'] ?? null) ? $tag['expression'] : '';
+                $triggers[] = (string) ScheduleInterval::cronTrigger($expression, $context);
             }
             sort($triggers, SORT_STRING);
             $container->setParameter(self::TRIGGERS, $triggers);

@@ -37,7 +37,7 @@ final readonly class ScheduledTaskReader
     public function read(ContainerBuilder $container): ReadResult
     {
         $points = [];
-        foreach ($this->tasks($container) as [$point, , $id, $commandName, $method, $class]) {
+        foreach (self::tasks($container) as [$point, , $id, $commandName, $method, $class]) {
             if (!$point instanceof PointId) {
                 if (AttributeReader::declaresAny($class)) {
                     $this->errors->add(\sprintf('service "%s": scheduled command task declares #[Slo] or #[IgnoreMonitoring] but cannot resolve the command name; set it with #[AsCommand] or the "command" attribute of the console.command tag.', $id));
@@ -72,7 +72,7 @@ final readonly class ScheduledTaskReader
     {
         $wanted = $this->pointsWithoutDeclaredInterval($definitions);
         $minutes = [];
-        foreach ($this->tasks($container) as [$point, $tag, $id, $commandName, $method]) {
+        foreach (self::tasks($container) as [$point, $tag, $id, $commandName, $method]) {
             if (!$point instanceof PointId || !isset($wanted[$point->id])) {
                 continue;
             }
@@ -82,7 +82,7 @@ final readonly class ScheduledTaskReader
 
                 continue;
             }
-            $interval = ScheduleInterval::of($tag, TaskMessageContext::of($commandName, $id, $method, $tag));
+            $interval = ScheduleInterval::of($tag, self::context($commandName, $id, $method, $tag));
             if ($interval instanceof StoppedAfter) {
                 $minutes[$point->id] = min($minutes[$point->id] ?? $interval->minutes, $interval->minutes);
             } elseif (($tag['until'] ?? null) === null) {
@@ -92,6 +92,32 @@ final readonly class ScheduledTaskReader
         ksort($minutes, SORT_STRING);
 
         return $minutes;
+    }
+
+    /**
+     * The message context of every `scheduler.task` tag with the tag itself, as derivedIntervals() hashes it.
+     *
+     * @internal
+     *
+     * @return list<array{array<array-key, mixed>, string}>
+     */
+    public static function tagContexts(ContainerBuilder $container): array
+    {
+        $contexts = [];
+        foreach (self::tasks($container) as [, $tag, $id, $commandName, $method]) {
+            $contexts[] = [$tag, self::context($commandName, $id, $method, $tag)];
+        }
+
+        return $contexts;
+    }
+
+    /**
+     * @param non-empty-string|null $commandName
+     * @param array<array-key, mixed> $tag
+     */
+    private static function context(?string $commandName, string $id, string $method, array $tag): string
+    {
+        return TaskMessageContext::of($commandName, $id, $method, $tag);
     }
 
     /**
@@ -119,7 +145,7 @@ final readonly class ScheduledTaskReader
      *
      * @return Generator<int, array{PointId|null, array<array-key, mixed>, non-empty-string, non-empty-string|null, non-empty-string, ReflectionClass<object>}, mixed, void>
      */
-    private function tasks(ContainerBuilder $container): Generator
+    private static function tasks(ContainerBuilder $container): Generator
     {
         foreach ($container->findTaggedServiceIds(ScheduledTaskPoint::TAG) as $id => $tags) {
             $class = ServiceClass::reflect($container, $id);
