@@ -604,3 +604,11 @@
   compilation anyway through the point index (`LogicException`, "The compiled SLO catalog cannot hold the key"), as in
   1.5.
 - `CatalogDump::FORMAT` 5 (1.6): `stopped_after_minutes` per SLO, `scheduled_task_intervals` in the extras; clear the cache.
+- Message-task labels have backslashes (`message:App\Message\SyncPrices`). Already escaped correctly in 1.6 code (1.7
+  Task 4 added only tests): `PromQlRenderer::matcher()` doubles `\` for `=` (`task="message:App\\Message\\SyncPrices"`),
+  regex matchers go through `escapeRegex()` first, so the PromQL text holds `\\\\` per backslash (and `\\:` for `:`).
+  The "Since last start" `label_replace(... "task", "<id>" ...)` escapes on its own via `addcslashes` (not the
+  renderer) — a second place to keep in sync. Generated YAML is single-quoted, backslashes stay literal. In promtool
+  fixtures a series label needs `\\` inside single-quoted YAML; alert `exp_labels` take the raw value. Guarded by
+  `tests/Fixtures/Promtool/message-task.test.yml` (decoys differing only in backslashes) and
+  `RuleGroupsBuilderTest::testAMessageTaskLabelKeepsItsBackslashesInEveryGeneratedRule`.

@@ -56,6 +56,8 @@ final class GenerationFixture
 
     public const DAILY_TASK = 'command:app:daily-report';
 
+    public const MESSAGE_TASK = 'message:App\\Message\\SyncPrices';
+
     public static function catalog(float $checkoutLatencyTarget = 99.0, float $checkoutAvailabilityTarget = 99.9, bool $logicHistogram = true): CompiledSloCatalog
     {
         return CatalogFixture::build(
@@ -107,6 +109,19 @@ final class GenerationFixture
                 $assembler->declare(PointId::of(PointType::ScheduledTask, self::DAILY_TASK), new Slo('daily.report', [new Availability(99)], window: '3d', deadline: '10m'));
             },
             new CatalogExtras(scheduledTasks: [self::DAILY_TASK], scheduledTaskIntervals: [self::DAILY_TASK => 1800]),
+        );
+    }
+
+    /**
+     * One message task, whose label value has backslashes, stopped after a declared 30h.
+     */
+    public static function messageTaskCatalog(): CompiledSloCatalog
+    {
+        return CatalogFixture::build(
+            static function (CatalogAssembler $assembler): void {
+                $assembler->declare(PointId::of(PointType::ScheduledTask, self::MESSAGE_TASK), new Slo('prices.sync', [new Availability(99)], window: '3d', deadline: '10m', stoppedAfter: '30h'));
+            },
+            new CatalogExtras(scheduledTasks: [self::MESSAGE_TASK]),
         );
     }
 

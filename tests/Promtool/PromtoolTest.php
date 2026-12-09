@@ -74,6 +74,16 @@ final class PromtoolTest extends TestCase
         $this->promtool($this->scratch, ['test', 'rules', 'not-running.test.yml']);
     }
 
+    public function testRulesOfAMessageTaskMatchItsLabelWithBackslashes(): void
+    {
+        $output = GenerationFixture::action(GenerationFixture::messageTaskCatalog())(GenerationFixture::input());
+        $this->dump($output->files->files);
+        (new Filesystem())->copy(self::FIXTURES . '/Promtool/message-task.test.yml', $this->scratch . '/message-task.test.yml');
+        chmod($this->scratch . '/message-task.test.yml', 0o644);
+
+        $this->promtool($this->scratch, ['test', 'rules', 'message-task.test.yml']);
+    }
+
     public function testStoppedTaskRulesPassTheFatalDuplicateRulesLint(): void
     {
         $output = GenerationFixture::action(GenerationFixture::dailyTaskCatalog())(GenerationFixture::input());

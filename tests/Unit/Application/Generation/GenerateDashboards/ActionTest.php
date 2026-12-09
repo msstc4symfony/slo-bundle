@@ -149,6 +149,20 @@ final class ActionTest extends TestCase
         self::assertSame([['field' => 'task']], $table->get('transformations.2.options.sort'));
     }
 
+    public function testSinceLastStartTableMatchesTheLiteralLabelOfAMessageTask(): void
+    {
+        $output = GenerationFixture::dashboardsAction(GenerationFixture::messageTaskCatalog())(GenerationFixture::dashboardsInput());
+        $table = $this->sinceLastStart(JsonView::decode($this->file($output->files->files, 'grafana/dashboards/slo-scheduled-tasks.json')));
+
+        self::assertSame(
+            [
+                'time() - max by (task) (symfony_slo_scheduled_task_last_started_timestamp_seconds{application="$application",component=~"$component",task=~"message\\\\:App\\\\\\\\Message\\\\\\\\SyncPrices"})',
+                'label_replace(vector(108000), "task", "message:App\\\\Message\\\\SyncPrices", "", "")',
+            ],
+            $table->column('targets', 'expr'),
+        );
+    }
+
     public function testATaskInSeveralSlosShowsItsSmallestStoppedAfterInterval(): void
     {
         $catalog = CatalogFixture::build(
