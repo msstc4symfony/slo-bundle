@@ -23,7 +23,7 @@ use Override;
  * `slo-<name>-window` every 5 minutes (3d rates, SLI, budget, coverage: scans over the whole window). The alerts file
  * adds `slo-<name>-not-running` every minute for the stopped-task alerts, kept out of the burn-rate group.
  *
- * @phpstan-type RuleShape array{record?: non-empty-string, alert?: non-empty-string, expr: string, labels: array<non-empty-string, string>, annotations?: array{summary: non-empty-string}}
+ * @phpstan-type RuleShape array{record?: non-empty-string, alert?: non-empty-string, expr: string, for?: non-empty-string, labels: array<non-empty-string, string>, annotations?: array{summary: non-empty-string}}
  *
  * @internal
  */
@@ -91,7 +91,7 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
     {
         $notRunning = [];
         foreach ($stoppedTasks as $task) {
-            $notRunning[$task->slo->value][] = $this->notRunning($task, $selector);
+            $notRunning[$task->slo->value] = [...$notRunning[$task->slo->value] ?? [], ...$this->notRunning($task, $selector)];
         }
 
         return $this->document($objectives, function (BoundObjective $objective) use ($selector, $noEventsAlertHours, &$notRunning): array {
@@ -245,15 +245,19 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
     }
 
     /**
-     * @return RuleShape
+     * A stale start, and a gauge that never appeared: the latter waits the interval with `for`, so a new task does not
+     * alert before its first run is due.
+     *
+     * @return array{RuleShape, RuleShape}
      */
     private function notRunning(StoppedTaskAlert $task, Selector $selector): array
     {
+        $labels = ['application' => $selector->application, 'severity' => BurnRateSeverity::Ticket->value, 'slo' => $task->slo->value, 'task' => $task->task->id];
+        $annotations = ['summary' => \sprintf('Scheduled task %s of SLO %s has not started for more than %s', $task->task->id, $task->slo->value, $task->after->toString())];
+
         return [
-            'alert' => AlertNames::NOT_RUNNING,
-            'expr' => $this->promQl->notRunning($selector, $task->task, $task->after),
-            'labels' => ['application' => $selector->application, 'severity' => BurnRateSeverity::Ticket->value, 'slo' => $task->slo->value, 'task' => $task->task->id],
-            'annotations' => ['summary' => \sprintf('Scheduled task %s of SLO %s has not started for more than %s', $task->task->id, $task->slo->value, $task->after->toString())],
+            ['alert' => AlertNames::NOT_RUNNING, 'expr' => $this->promQl->notRunning($selector, $task->task, $task->after), 'labels' => $labels, 'annotations' => $annotations],
+            ['alert' => AlertNames::NOT_RUNNING, 'expr' => $this->promQl->neverStarted($selector, $task->task), 'for' => $task->after->toString(), 'labels' => $labels, 'annotations' => $annotations],
         ];
     }
 

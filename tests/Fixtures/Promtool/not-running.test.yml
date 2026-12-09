@@ -46,7 +46,7 @@ tests:
             exp_annotations:
               summary: 'Scheduled task command:app:daily-report of SLO daily.report has not started for more than 30h'
 
-  # The series is exported for the first hour, then disappears (the workers are gone): absent_over_time takes over.
+  # The series is exported for the first hour, then disappears (the workers are gone): absent() holds for 30h.
   - name: the series absent for 29h is silent, absent for 31h fires
     interval: 1m
     input_series:
@@ -67,12 +67,19 @@ tests:
             exp_annotations:
               summary: 'Scheduled task command:app:daily-report of SLO daily.report has not started for more than 30h'
 
-  - name: a task that never started fires
+  # A new task: no alert until its interval has passed without a start.
+  - name: a task that never started fires only after 30h
     interval: 1m
     input_series:
       - series: 'symfony_slo_scheduled_task_last_started_timestamp_seconds{application="shop",component="worker",task="command:app:other"}'
         values: '0x1920'
     alert_rule_test:
+      - eval_time: 1m
+        alertname: SloScheduledTaskNotRunning
+        exp_alerts: []
+      - eval_time: 29h
+        alertname: SloScheduledTaskNotRunning
+        exp_alerts: []
       - eval_time: 31h
         alertname: SloScheduledTaskNotRunning
         exp_alerts:

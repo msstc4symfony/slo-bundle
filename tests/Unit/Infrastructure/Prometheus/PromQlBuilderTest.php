@@ -285,10 +285,13 @@ final class PromQlBuilderTest extends TestCase
     {
         $gauge = 'symfony_slo_scheduled_task_last_started_timestamp_seconds{application="shop",component=~"web|worker",task="command:app:sync-partners"}';
 
+        $task = PointId::of(PointType::ScheduledTask, GenerationFixture::SYNC_PARTNERS_TASK);
+
         self::assertSame(
-            '(time() - max(' . $gauge . ') > 108000) or absent_over_time(' . $gauge . '[30h])',
-            (new PromQlBuilder())->notRunning(GenerationFixture::input()->selector, PointId::of(PointType::ScheduledTask, GenerationFixture::SYNC_PARTNERS_TASK), StoppedAfter::fromString('30h')),
+            'time() - max(' . $gauge . ') > 108000',
+            (new PromQlBuilder())->notRunning(GenerationFixture::input()->selector, $task, StoppedAfter::fromString('30h')),
         );
+        self::assertSame('absent(' . $gauge . ')', (new PromQlBuilder())->neverStarted(GenerationFixture::input()->selector, $task));
     }
 
     /**

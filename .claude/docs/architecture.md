@@ -297,8 +297,9 @@ good/bad, правила Prometheus, дашборды Grafana) поверх `met
   Coverage/no-events задачи учитывают started-серию.
 - `SloScheduledTaskNotRunning` (1.6, ticket): отдельная группа алертов `slo-<name>-not-running` (1m) после групп SLO,
   правило на каждую точку-задачу с разрешённым `StoppedAfter` (`GenerateRules\Action::stoppedTasks` → `StoppedAfterResolver`,
-  Off/None правил не дают; список `StoppedTaskAlert` отсортирован по SLO, затем по task). `PromQlBuilder::notRunning` =
-  `(time() - max(<gauge>{<base>,task="<id>"}) > <W сек>) or absent_over_time(<gauge>{…}[<W>])`, gauge
+  Off/None правил не дают; список `StoppedTaskAlert` отсортирован по SLO, затем по task). два правила на задачу: `PromQlBuilder::notRunning` =
+  `time() - max(<gauge>{<base>,task="<id>"}) > <W сек>` (без `for`) и `neverStarted` = `absent(<gauge>{…})` с `for: <W>`
+  (новая задача не алертит раньше W; `RuleShape` получил `for?`), gauge
   `symfony_slo_scheduled_task_last_started_timestamp_seconds`; метки `application, severity, slo, task` (без `objective`).
   `RuleGroupsBuilder` отдаёт их с первой целью SLO (ключ `NOT_RUNNING` в `GROUPS`); задачи SLO, которого нет среди целей, не выводятся.
 

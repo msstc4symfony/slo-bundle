@@ -540,10 +540,12 @@
 
 ## Stopped-task alert (1.6, 2026-12-09 UTC)
 
-- `absent_over_time(gauge[W])` returns 1 when the range holds no sample at all, so a task whose gauge never existed
-  (new task, empty TSDB) fires `SloScheduledTaskNotRunning` at the first evaluation, not after W: the gauge is set only
-  on a run start. The "waits W after a deploy" holds only for a series that existed before. Promtool case
-  "a task that never started fires" (`tests/Fixtures/Promtool/not-running.test.yml`).
-- Range selectors are left-open in Prometheus 3: a series last sampled at t is absent for `[W]` from t + W on.
+- The gauge is set only on a run start, so a task that never started has no series. `absent_over_time(gauge[W])` was
+  rejected: it returns 1 when the range holds no sample at all, so a new task (or an empty TSDB) alerted at the first
+  evaluation. Final shape: two rules per task, same alertname, labels and summary, in `slo-<name>-not-running`:
+  `time() - max(gauge) > W` (no `for`) and `absent(gauge)` with `for: W`. A new task alerts only W after the deploy
+  if it never starts; a series that disappears alerts W after it went stale (~5m after its last sample).
+- The `for` state of the `absent` rule survives a Prometheus restart only within `--rules.alert.for-outage-tolerance`
+  (1h by default): after a longer outage the never-started alert waits W again.
 - Scheduled-task SLOs need a `deadline` or a latency objective: a test catalog without one silently yields no definition
   (`CatalogFixture` drops discovery errors), so the generated files are just `groups: []`.

@@ -224,14 +224,19 @@ final readonly class PromQlBuilder
     }
 
     /**
-     * The task has not started for longer than the interval; absent_over_time covers a series that is gone (or never
-     * appeared) for the whole interval.
+     * The latest start of the task is older than the interval.
      */
     public function notRunning(Selector $selector, PointId $task, StoppedAfter $after): string
     {
-        $gauge = self::METRIC_PREFIX . SloMetric::SCHEDULED_TASK_LAST_STARTED->value . $this->matchers([...$this->base($selector), Matcher::equals('task', $task->id)]);
+        return \sprintf('time() - max(%s) > %d', $this->lastStarted($selector, $task), $after->seconds());
+    }
 
-        return \sprintf('(time() - max(%1$s) > %2$d) or absent_over_time(%1$s[%3$s])', $gauge, $after->seconds(), $after->toString());
+    /**
+     * No start gauge at all (the task never started, or its series is gone); the rule's `for` waits the interval.
+     */
+    public function neverStarted(Selector $selector, PointId $task): string
+    {
+        return \sprintf('absent(%s)', $this->lastStarted($selector, $task));
     }
 
     /**
@@ -441,6 +446,14 @@ final readonly class PromQlBuilder
             'started' => self::METRIC_PREFIX . SloMetric::SCHEDULED_TASK_STARTED->value . $matchers,
             'finished' => self::METRIC_PREFIX . SloMetric::SCHEDULED_TASK_FINISHED->value . $matchers,
         ];
+    }
+
+    /**
+     * @return non-empty-string
+     */
+    private function lastStarted(Selector $selector, PointId $task): string
+    {
+        return self::METRIC_PREFIX . SloMetric::SCHEDULED_TASK_LAST_STARTED->value . $this->matchers([...$this->base($selector), Matcher::equals('task', $task->id)]);
     }
 
     private function isScheduledTask(BoundObjective $objective): bool

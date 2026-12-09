@@ -254,14 +254,18 @@ final class ActionTest extends TestCase
                 if ($rule['alert'] === 'SloScheduledTaskNotRunning') {
                     self::assertIsString($rule['expr']);
                     self::assertIsString($rule['labels']['task']);
-                    preg_match('/\[(\w+)\]\)$/', $rule['expr'], $range);
-                    $notRunning[] = $group['name'] . ' ' . $rule['labels']['task'] . ' ' . ($range[1] ?? '');
+                    $for = $rule['for'] ?? 'stale';
+                    self::assertIsString($for);
+                    $notRunning[] = $group['name'] . ' ' . $rule['labels']['task'] . ' ' . $for;
                 }
             }
         }
         self::assertSame([
+            'slo-a.declared-not-running command:app:declared stale',
             'slo-a.declared-not-running command:app:declared 90m',
+            'slo-b.derived-not-running command:app:derived-a stale',
             'slo-b.derived-not-running command:app:derived-a 30h',
+            'slo-b.derived-not-running command:app:derived-b stale',
             'slo-b.derived-not-running command:app:derived-b 30h',
         ], $notRunning);
     }

@@ -39,21 +39,34 @@ final class RuleGroupsBuilderTest extends TestCase
             ['slo-checkout.pay', 'slo-cleanup.run', 'slo-cleanup.run-not-running', 'slo-partners.sync', 'slo-partners.sync-not-running', 'slo-payment.process', 'slo-report.export'],
             array_keys($groups),
         );
+        $summary = 'Scheduled task App\Task\CleanupTask::__invoke of SLO cleanup.run has not started for more than 30h';
+        $labels = ['application' => 'shop', 'severity' => 'ticket', 'slo' => 'cleanup.run', 'task' => GenerationFixture::CLEANUP_TASK];
         self::assertSame([
             'interval' => '1m',
             'name' => 'slo-cleanup.run-not-running',
-            'rules' => [[
-                'alert' => 'SloScheduledTaskNotRunning',
-                'annotations' => ['summary' => 'Scheduled task App\Task\CleanupTask::__invoke of SLO cleanup.run has not started for more than 30h'],
-                'expr' => (new PromQlBuilder())->notRunning($selector, $cleanup, StoppedAfter::fromString('30h')),
-                'labels' => ['application' => 'shop', 'severity' => 'ticket', 'slo' => 'cleanup.run', 'task' => GenerationFixture::CLEANUP_TASK],
-            ]],
+            'rules' => [
+                [
+                    'alert' => 'SloScheduledTaskNotRunning',
+                    'annotations' => ['summary' => $summary],
+                    'expr' => (new PromQlBuilder())->notRunning($selector, $cleanup, StoppedAfter::fromString('30h')),
+                    'labels' => $labels,
+                ],
+                [
+                    'alert' => 'SloScheduledTaskNotRunning',
+                    'annotations' => ['summary' => $summary],
+                    'expr' => (new PromQlBuilder())->neverStarted($selector, $cleanup),
+                    'for' => '30h',
+                    'labels' => $labels,
+                ],
+            ],
         ], $groups['slo-cleanup.run-not-running']);
         self::assertIsArray($groups['slo-partners.sync-not-running']);
         self::assertIsArray($groups['slo-partners.sync-not-running']['rules']);
         self::assertIsArray($groups['slo-partners.sync-not-running']['rules'][0]);
         self::assertIsString($groups['slo-partners.sync-not-running']['rules'][0]['expr']);
-        self::assertStringContainsString('[90m]', $groups['slo-partners.sync-not-running']['rules'][0]['expr']);
+        self::assertStringContainsString('> 5400', $groups['slo-partners.sync-not-running']['rules'][0]['expr']);
+        self::assertIsArray($groups['slo-partners.sync-not-running']['rules'][1]);
+        self::assertSame('90m', $groups['slo-partners.sync-not-running']['rules'][1]['for']);
     }
 
     public function testNoStoppedTasksLeaveTheAlertsUnchanged(): void
