@@ -552,3 +552,12 @@
   (1h by default): after a longer outage the never-started alert waits W again.
 - Scheduled-task SLOs need a `deadline` or a latency objective: a test catalog without one silently yields no definition
   (`CatalogFixture` drops discovery errors), so the generated files are just `groups: []`.
+- The interval is derived at compile time in UTC (`ScheduleInterval`); a timezone with DST transitions before 2030 only
+  adds one hour of grace, the walk itself does not follow local time. A periodic task with `until` has no derived
+  interval, so it has no alert unless it declares `stoppedAfter`.
+- Cron gap walk: plain weekday patterns walk 1462 days; patterns with `#`/`L` in day-of-week, or day-of-week together
+  with day-of-month/month restrictions, and `W` walk 10227 days (28 years, the weekday calendar period). Each such task
+  costs compile time; a gap above 320 days stops the walk with no interval.
+- `scheduled_task_intervals` in the dump is keyed by point id and the dump escapes `%` in values only, so a `%` in a
+  scheduled service id now fails compilation (`LogicException`, "The compiled SLO catalog cannot hold the key").
+- `CatalogDump::FORMAT` 5 (1.6): `stopped_after_minutes` per SLO, `scheduled_task_intervals` in the extras; clear the cache.

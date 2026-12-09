@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-09
+
+### Added
+
+- Alert `SloScheduledTaskNotRunning` (severity `ticket`): a scheduled task has not started for longer than its
+  stopped-after interval.
+  - Two rules per task in the group `slo-<name>-not-running`, told apart by the label `reason`:
+    `stale` and `never_started` (it waits the interval before firing).
+  - No error budget is spent: a missed run is no event.
+  - Routed with the ticket alerts of the generated Alertmanager file.
+  - Off with `generation.prometheus.alerts: false`.
+- Gauge `symfony_slo_scheduled_task_last_started_timestamp_seconds{task}`, written with every run start.
+- `#[Slo(stoppedAfter: ...)]` on scheduled-task SLOs: `<int>m|h|d` (1 minute to 400 days), or `false` for no alert.
+  - Omitted: derived from `#[AsCronTask]` / `#[AsPeriodicTask]` at compile time, in UTC.
+  - Interval = longest gap + jitter + grace (a quarter of the gap, at least 5 minutes), +1h for timezones with DST.
+  - Several schedules of one task: the smallest; `until`: none.
+  - Console commands run by cron or CI get the alert only with a declared value.
+  - `slo:validate` rejects a value below twice the scrape interval.
+- `slo:list` column "Stopped after" (value and source: `declared`, `derived`, `off`, `none`).
+- Scheduled Tasks dashboard: table "Since last start" with the stopped-after interval per task.
+- `dragonmantank/cron-expression` as a suggested dependency (cron schedules are derived only with it).
+
+### Changed
+
+- The README no longer lists "the task stopped running" as a non-goal.
+- `RuleFileBuilderInterface::alertRules()` gained an optional parameter (internal).
+- `CatalogDump::FORMAT` is 5: clear the cache on upgrade.
+- A `%` in the id of a scheduled service fails the container compilation (the compiled catalog cannot hold it).
+- Regenerate the rules, dashboards and Alertmanager file: `slo:generate --check` reports drift.
+
 ## [1.5.0] - 2026-12-01
 
 ### Added
@@ -318,7 +348,8 @@
 - README: cleaning the series of retired revisions from the Redis storage; Messenger latency uses dedicated counters
   when the message short name is shared.
 
-[Unreleased]: https://github.com/msstc4symfony/slo-bundle/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/msstc4symfony/slo-bundle/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/msstc4symfony/slo-bundle/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/msstc4symfony/slo-bundle/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/msstc4symfony/slo-bundle/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/msstc4symfony/slo-bundle/compare/v1.3.0...v1.4.0

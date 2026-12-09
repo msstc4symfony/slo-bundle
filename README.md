@@ -104,6 +104,7 @@ public function debug(): Response { /* ... */ }
 | `badStatuses`, `ineligibleStatuses` | HTTP only: codes, ranges (`500-503`) or classes (`5xx`) |
 | `expectedFailureIsGood` | logic actions, operations and scheduled tasks only |
 | `deadline` | scheduled tasks only: how long a run may take before it counts as unfinished, `<int>ms`, `<decimal>s`, `<int>m` or `<int>h` (1ms to 999999999ms); required when the SLO has neither a latency nor a combined objective, otherwise the threshold is the deadline |
+| `stoppedAfter` | scheduled tasks only: an alert fires when the task has not started for this long, `<int>m`, `<int>h` or `<int>d` (1 minute to 400 days) or `false` for no alert; derived from the schedule when omitted, see [Generation](#generation-and-gitops-provisioning) |
 | `countAttempts` | Messenger only |
 | `strategy` | `StrategyPreference::Auto` (default) or `StrategyPreference::Dedicated` (`Domain\Enum\StrategyPreference`) to force dedicated counters |
 | `IgnoreMonitoring(reason)` | excludes the point from the coverage gate; the reason is mandatory |
@@ -385,6 +386,7 @@ Commit the directory, run `slo:generate --check` in CI ("rules are stale" fails 
   | `symfony_slo_scheduled_task_started_total` | `task` |
   | `symfony_slo_scheduled_task_finished_total` | `task`, `outcome` (`success`, `error`, `expected_failure`, `retried`) |
   | `symfony_slo_scheduled_task_duration_seconds` | `task`, `outcome`; buckets 0.005 ... 3600 s (the Messenger buckets plus 300, 600, 1800, 3600) |
+| `symfony_slo_scheduled_task_last_started_timestamp_seconds` | `task`; gauge, Unix time of the latest run start |
 
   `task` is the point id. A run that never finishes (the worker was killed, the handler hangs) writes `started` and no
   `finished`, so these series are the only way to see it. Unfinished runs of task SLOs are computed from them: the
@@ -425,9 +427,41 @@ Commit the directory, run `slo:generate --check` in CI ("rules are stale" fails 
   `d +` its window; a series that disappears earlier (a pod replaced, a new `instance` label) loses the detection of
   its runs. With storage shared by several pods (Redis), scrape a single target for the task series or drop
   `instance` / `pod` from them with relabelling, so a replacement does not start new series.
-- Not a goal: "the task stopped running". A task that is never scheduled writes nothing, so it is neither bad nor
-  unfinished; alert on it separately, for example
-  `sum(increase(symfony_slo_scheduled_task_started_total{task="command:app:sync-partners"}[2h])) == 0`.
+- A task that stopped starting: the alert `SloScheduledTaskNotRunning` (severity `ticket`, labels `application`, `slo`,
+  `task`, `reason`) fires when no run of a task started for longer than its stopped-after interval. It reads the gauge
+  `symfony_slo_scheduled_task_last_started_timestamp_seconds{task}` and does not touch the error budget: a missed run
+  is no event. The rules live in their own group `slo-<name>-not-running`, evaluated every minute, two per task:
+  - `reason="stale"`: `time() - max(<gauge>) > <interval>`;
+  - `reason="never_started"`: `absent(<gauge>)` with `for: <interval>`, so a new task does not alert right after a
+    deploy before its interval has passed. Prometheus restores the `for` state across restarts shorter than
+    `--rules.alert.for-outage-tolerance` (1h by default); after a longer outage the alert waits the interval again.
+  - The interval of a Scheduler task is derived from its schedule, at compile time, in UTC:
+    - the longest gap between two runs, plus the `jitter`, plus a grace of a quarter of the gap (at least 5 minutes),
+      plus one hour when the task's timezone has DST transitions; rounded up to a whole minute;
+    - daily at 03:00 gives 24h + 6h = 30h; every 5 minutes gives 10m; every minute gives 6m; weekdays at 09:00 gives
+      72h (Friday to Monday) + 18h = 90h; daily at 03:00 in `Europe/Berlin` gives 31h;
+    - several schedules of one task (repeated attributes, a class and a method) take the smallest interval of the
+      schedules that have one, never the interval of their union, so the alert cannot fire early;
+    - a periodic task with `until` has no derived interval (it is meant to stop);
+    - cron tasks need `dragonmantank/cron-expression` (a suggested dependency; Scheduler needs it for cron tasks as
+      well). Hashed expressions (`#daily`) resolve as `RecurringMessage::cron()` resolves them. Plain weekday patterns
+      (`0 9 * * 1-5`) are walked over four years at compile time; other day-of-week patterns (`#`, `L`, a day of month
+      with a weekday) and `W` over 28 years, which costs compile time (measure it with many such tasks); a gap above
+      320 days gives no interval;
+    - a schedule the bundle cannot read (unparsable expression, no gap) gets no interval and a line in the container
+      compilation log; `slo:list` shows `none (declare stoppedAfter)`.
+  - `#[Slo(stoppedAfter: '36h')]` declares the interval (`<int>m`, `<int>h` or `<int>d`, 1 minute to 400 days) and wins
+    over the derived one; `stoppedAfter: false` turns the alert off for the SLO. It is accepted on scheduled-task SLOs
+    only, is not part of the `revision`, and `slo:validate` rejects an interval below twice
+    `generation.prometheus.scrape_interval_seconds`.
+  - A console command started by cron, a CronJob or CI has no Scheduler schedule: it gets the alert only when its
+    `#[Slo]` declares `stoppedAfter`.
+  - `slo:list` shows the value and its source (`declared`, `derived`, `off`, `none`); the Scheduled Tasks dashboard
+    gets a table "Since last start" with the time since each task's last start and its interval.
+  - `generation.prometheus.alerts: false` turns off all generated alerts, this one included. The alert is routed with
+    the ticket alerts of the generated Alertmanager file.
+  - With several instances on per-instance storage the rules take `max` over them; the gauge is written at every
+    run start, so replays from a failure transport and runs nested in another command do not refresh it.
 - Alerts are multi-window multi-burn-rate (Google SRE workbook) named `SloErrorBudgetBurn`: page - 2 % of the budget
   in 1h (long) / 5m (short) and 5 % in 6h / 30m; ticket - 10 % in 3d / 6h. The factors scale with the window
   (`share * window / long window`: 14.4, 6 and 1 for 30d). A pair whose long window exceeds the SLO window is
@@ -522,6 +556,13 @@ few public methods of the types below that carry `@internal` (helpers of discove
     or CI runs without a terminal.
   - Commands that newly declare `#[Slo]` become `scheduled_task` points, so regenerate the rules
     (`slo:generate --check` reports drift for new points).
+- 1.6 adds the alert `SloScheduledTaskNotRunning` and the gauge `symfony_slo_scheduled_task_last_started_timestamp_seconds`.
+  - Every Scheduler task with an SLO and a derivable schedule, and every task declaring `stoppedAfter`, gets the alert
+    after `slo:generate`: regenerate the rules, the dashboards and the Alertmanager file (`slo:generate --check`
+    reports drift). Add `stoppedAfter: false` where the alert is unwanted.
+  - The compiled catalog format is 5: clear the cache on upgrade. A `%` in the id of a scheduled service now fails
+    the container compilation.
+  - `RuleFileBuilderInterface::alertRules()` gained an optional parameter; implement it if you replace the builder.
 - metrics-bundle 2.3.0 is the minimum; with an older metrics-bundle the container does not compile.
 - A change of event semantics (threshold, classification, point type) changes the `revision`; the SLI of the new
   revision warms up for one window while the generated rules ignore the old one. Regenerate and commit the rules
