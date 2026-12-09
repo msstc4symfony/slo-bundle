@@ -75,7 +75,6 @@ The attribute is repeatable: different names are independent SLOs on the same po
 
 ```php
 use Msstc4Symfony\SloBundle\Application\Attribute\Availability;
-use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Msstc4Symfony\SloBundle\Application\Attribute\IgnoreMonitoring;
 use Msstc4Symfony\SloBundle\Application\Attribute\Latency;
 use Msstc4Symfony\SloBundle\Application\Attribute\Slo;
@@ -203,9 +202,10 @@ A schedule built in code (`#[AsSchedule]` and a `ScheduleProviderInterface` yiel
 `#[ScheduledTask]` and keep `#[Slo]` on its handler:
 
 ```php
+use Msstc4Symfony\SloBundle\Application\Attribute\Availability;
 use Msstc4Symfony\SloBundle\Application\Attribute\ScheduledTask;
 use Msstc4Symfony\SloBundle\Application\Attribute\Slo;
-use Msstc4Symfony\SloBundle\Application\Attribute\Availability;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 #[ScheduledTask]
 final readonly class SyncPrices {}
