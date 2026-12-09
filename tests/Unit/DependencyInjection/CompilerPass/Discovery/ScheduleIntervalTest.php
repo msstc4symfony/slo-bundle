@@ -7,11 +7,26 @@ namespace Msstc4Symfony\SloBundle\Test\Unit\DependencyInjection\CompilerPass\Dis
 use Cron\CronExpression;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\ScheduleInterval;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
+use Override;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ScheduleIntervalTest extends TestCase
 {
+    private string $defaultTimezone;
+
+    #[Override]
+    protected function setUp(): void
+    {
+        $this->defaultTimezone = date_default_timezone_get();
+    }
+
+    #[Override]
+    protected function tearDown(): void
+    {
+        date_default_timezone_set($this->defaultTimezone);
+    }
+
     /**
      * @return iterable<string, array{int|string, string}>
      */
@@ -26,6 +41,14 @@ final class ScheduleIntervalTest extends TestCase
     public function testAPeriodicTaskWaitsOneFrequencyPlusGrace(int|string $frequency, string $expected): void
     {
         self::assertSame($expected, $this->interval(['trigger' => 'every', 'frequency' => $frequency]));
+    }
+
+    public function testAMonthlyPeriodicTaskWaitsTheLongestMonth(): void
+    {
+        $interval = ScheduleInterval::of(['trigger' => 'every', 'frequency' => '1 month'], '@app.task');
+
+        self::assertInstanceOf(StoppedAfter::class, $interval);
+        self::assertSame(55800, $interval->minutes);
     }
 
     public function testAPeriodicTaskWithAnEndHasNoInterval(): void
@@ -66,6 +89,34 @@ final class ScheduleIntervalTest extends TestCase
         $this->requireCron();
 
         self::assertSame($expected, $this->interval(['trigger' => 'cron', 'expression' => $expression, 'timezone' => $timezone]));
+    }
+
+    /**
+     * @return iterable<string, array{non-empty-string, string}>
+     */
+    public static function defaultTimezones(): iterable
+    {
+        yield 'UTC' => ['UTC', '30h'];
+        yield 'DST' => ['Europe/Berlin', '31h'];
+    }
+
+    /**
+     * @param non-empty-string $timezone
+     */
+    #[DataProvider('defaultTimezones')]
+    public function testACronWithoutTimezoneRunsInThePhpDefaultTimezone(string $timezone, string $expected): void
+    {
+        $this->requireCron();
+        date_default_timezone_set($timezone);
+
+        self::assertSame($expected, $this->interval(['trigger' => 'cron', 'expression' => '0 3 * * *']));
+    }
+
+    public function testAPeriodicTaskIgnoresTheDefaultTimezone(): void
+    {
+        date_default_timezone_set('Europe/Berlin');
+
+        self::assertSame('6m', $this->interval(['trigger' => 'every', 'frequency' => 15]));
     }
 
     public function testAMonthlyCronWaitsTheLongestMonth(): void

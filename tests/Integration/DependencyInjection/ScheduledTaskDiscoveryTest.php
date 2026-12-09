@@ -14,6 +14,7 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\SloName;
 use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\CleanupTask;
+use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\ExportCommand;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\HousekeepingTasks;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\Invalid\NamelessSloCommand;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\NamelessCommand;
@@ -159,7 +160,28 @@ final class ScheduledTaskDiscoveryTest extends TestCase
             ;
         });
 
-        self::assertSame(['app.reports::daily' => 75, 'app.reports::weekly' => 12600], $catalog->extras()->scheduledTaskIntervals);
+        self::assertSame(['app.reports::daily' => 75], $catalog->extras()->scheduledTaskIntervals);
+    }
+
+    public function testOnlyTasksOfAnSloWithoutDeclaredIntervalAreDerived(): void
+    {
+        $container = TestContainer::compile([], static function (ContainerBuilder $container): void {
+            $container->register('app.reports', ReportTasks::class)
+                ->addTag('scheduler.task', ['expression' => 'not a cron', 'method' => 'weekly', 'trigger' => 'cron'])
+            ;
+            $container->register('app.export', ExportCommand::class)
+                ->addTag('console.command')
+                ->addTag('scheduler.task', ['expression' => 'not a cron', 'trigger' => 'cron'])
+            ;
+            $container->register('app.cleanup', CleanupTask::class)
+                ->addTag('scheduler.task', ['frequency' => 60, 'trigger' => 'every'])
+            ;
+        });
+        $catalog = $container->get(CompiledSloCatalog::class);
+        self::assertInstanceOf(CompiledSloCatalog::class, $catalog);
+
+        self::assertSame(['app.cleanup::__invoke' => 6], $catalog->extras()->scheduledTaskIntervals);
+        self::assertSame([], $this->stoppedAfterLog($container));
     }
 
     public function testHashedCronTasksOfCommandsAndServicesAreDerived(): void
@@ -170,11 +192,11 @@ final class ScheduledTaskDiscoveryTest extends TestCase
                 ->addTag('scheduler.task', ['expression' => '#daily', 'arguments' => ['--full' => true], 'trigger' => 'cron'])
             ;
             $container->register('app.reports', ReportTasks::class)
-                ->addTag('scheduler.task', ['expression' => '#weekly', 'method' => 'weekly', 'arguments' => 'ignored', 'trigger' => 'cron'])
+                ->addTag('scheduler.task', ['expression' => '#weekly', 'method' => 'daily', 'arguments' => 'ignored', 'trigger' => 'cron'])
             ;
         });
 
-        self::assertSame(['app.reports::weekly' => 12600, 'command:app:sync-partners' => 1800], $catalog->extras()->scheduledTaskIntervals);
+        self::assertSame(['app.reports::daily' => 12600, 'command:app:sync-partners' => 1800], $catalog->extras()->scheduledTaskIntervals);
     }
 
     public function testATagWithoutDerivedIntervalIsLoggedUnlessItEnds(): void
@@ -195,7 +217,15 @@ final class ScheduledTaskDiscoveryTest extends TestCase
         self::assertSame([
             CollectSloDefinitionsPass::class . ': slo: no stopped-after interval derived for scheduled task "app.reports::daily" (cron "not a cron")',
             CollectSloDefinitionsPass::class . ': slo: no stopped-after interval derived for scheduled task "app.cleanup::__invoke" (every "nope")',
-        ], array_values(array_filter($container->getCompiler()->getLog(), static fn (mixed $line): bool => \is_string($line) && str_contains($line, 'stopped-after'))));
+        ], $this->stoppedAfterLog($container));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function stoppedAfterLog(ContainerBuilder $container): array
+    {
+        return array_values(array_filter($container->getCompiler()->getLog(), static fn (mixed $line): bool => \is_string($line) && str_contains($line, 'stopped-after')));
     }
 
     /**

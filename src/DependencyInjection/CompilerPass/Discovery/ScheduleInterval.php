@@ -32,6 +32,12 @@ final class ScheduleInterval
     // The weekday calendar repeats only every 28 years.
     private const WALKED_DAYS_BY_WEEKDAY = 10_227;
 
+    // Past the cycle end, so the gap that crosses into the next cycle is measured too.
+    private const WALKED_EXTRA_DAYS = 366;
+
+    // Calendar months differ in length; a year of steps meets the longest.
+    private const PERIODIC_STEPS = 12;
+
     // Beyond this the interval exceeds 400 days whatever the grace, so the walk can stop.
     private const MAX_GAP = 320 * 86_400;
 
@@ -60,7 +66,8 @@ final class ScheduleInterval
                 default => null,
             };
             $jitter = $tag['jitter'] ?? 0;
-            $timezone = $tag['timezone'] ?? 'UTC';
+            // RecurringMessage::cron() gets the tag's timezone or null, which means the PHP default timezone.
+            $timezone = $tag['timezone'] ?? (($tag['trigger'] ?? null) === 'cron' ? date_default_timezone_get() : 'UTC');
             if ($gap === null || !\is_int($jitter) || !\is_string($timezone)) {
                 return null;
             }
@@ -69,6 +76,16 @@ final class ScheduleInterval
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Going through RecurringMessage resolves hashed expressions exactly as the installed Symfony line does.
+     *
+     * @param string $context the message string RecurringMessage::cron() hashes with
+     */
+    public static function cronTrigger(string $expression, string $context): TriggerInterface
+    {
+        return RecurringMessage::cron($expression, new ScheduleContext($context), 'UTC')->getTrigger();
     }
 
     /**
@@ -85,10 +102,18 @@ final class ScheduleInterval
         }
 
         $trigger = new PeriodicalTrigger($frequency, $from);
-        $first = $trigger->getNextRunDate(new DateTimeImmutable(self::REFERENCE));
-        $second = $first instanceof DateTimeImmutable ? $trigger->getNextRunDate($first) : null;
+        $run = $trigger->getNextRunDate(new DateTimeImmutable(self::REFERENCE));
+        $gap = 0;
+        for ($step = 0; $step < self::PERIODIC_STEPS && $run instanceof DateTimeImmutable; $step++) {
+            $next = $trigger->getNextRunDate($run);
+            if (!$next instanceof DateTimeImmutable) {
+                return null;
+            }
+            $gap = max($gap, (int) ceil(self::seconds($next) - self::seconds($run)));
+            $run = $next;
+        }
 
-        return $second instanceof DateTimeImmutable ? self::positive((int) ceil(self::seconds($second) - self::seconds($first))) : null;
+        return $run instanceof DateTimeImmutable ? self::positive($gap) : null;
     }
 
     /**
@@ -105,10 +130,9 @@ final class ScheduleInterval
             return null;
         }
 
-        // Going through RecurringMessage resolves hashed expressions exactly as the installed Symfony line does.
-        $trigger = RecurringMessage::cron($expression, new ScheduleContext($context), 'UTC')->getTrigger();
+        $trigger = self::cronTrigger($expression, $context);
         $day = new DateTimeImmutable(self::REFERENCE);
-        $end = $day->modify(\sprintf('+%d days', self::walkedDays((string) $trigger)));
+        $end = $day->modify(\sprintf('+%d days', self::walkedDays((string) $trigger) + self::WALKED_EXTRA_DAYS));
         $offsets = [];
         $previousDay = null;
         $matchingDays = 0;
@@ -133,6 +157,11 @@ final class ScheduleInterval
             $previousDay = $day;
             $matchingDays++;
             $day = $day->modify('+1 day');
+        }
+
+        // A run-free tail this long means a gap at least as long that the walk did not close.
+        if ($previousDay instanceof DateTimeImmutable && $end->getTimestamp() - $previousDay->getTimestamp() - $offsets[\count($offsets) - 1] > self::MAX_GAP) {
+            return null;
         }
 
         return \count($offsets) * $matchingDays < 2 ? null : self::positive($gap);

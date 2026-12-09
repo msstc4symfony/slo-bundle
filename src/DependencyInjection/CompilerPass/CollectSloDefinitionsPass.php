@@ -6,6 +6,7 @@ namespace Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass;
 
 use LogicException;
 use Msstc4Symfony\SloBundle\Application\Discovery\CatalogAssembler;
+use Msstc4Symfony\SloBundle\Application\Discovery\CatalogContents;
 use Msstc4Symfony\SloBundle\Application\Discovery\CatalogExtras;
 use Msstc4Symfony\SloBundle\Application\Discovery\DiscoveryErrors;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\AttributeReader;
@@ -79,13 +80,17 @@ final class CollectSloDefinitionsPass implements CompilerPassInterface
             [...$handlers->warnings, ...$taggedPoints->warnings],
             $controllerReader->serviceIds($container),
             scheduledTasks: $scheduledPoints,
-            scheduledTaskIntervals: $scheduledTaskReader->derivedIntervals($container, fn (string $message) => $container->log($this, $message)),
         );
         $contents = $assembler->assemble(DefaultsReader::factory($container), $errors, $extras);
 
         if (!$errors->isEmpty()) {
             throw new InvalidConfigurationException($errors->summary());
         }
+
+        // Derived after assembly: only points of an SLO without a declared stoppedAfter need an interval.
+        $contents = new CatalogContents($contents->definitions, $contents->conflicts, $contents->ignored, $contents->extras->withScheduledTaskIntervals(
+            $scheduledTaskReader->derivedIntervals($container, $contents->definitions, fn (string $message) => $container->log($this, $message)),
+        ));
 
         // The message labels indexed here must be the ones the runtime SeriesCatalogInterface alias computes; the port is
         // @internal and aliased to MetricsBundleSeriesCatalog (pinned by CollectSloDefinitionsPassTest).

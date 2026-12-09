@@ -8,13 +8,12 @@ use Closure;
 use Generator;
 use Msstc4Symfony\SloBundle\Application\Discovery\DiscoveryErrors;
 use Msstc4Symfony\SloBundle\Application\Discovery\ScheduledTaskPoint;
+use Msstc4Symfony\SloBundle\Domain\Entity\SloDefinition;
+use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use ReflectionClass;
-use Symfony\Component\Console\Input\ArrayInput;
-use Symfony\Component\Console\Messenger\RunCommandMessage;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\Scheduler\Messenger\ServiceCallMessage;
 
 /**
  * Symfony Scheduler tasks from `scheduler.task` tags (#[AsCronTask] / #[AsPeriodicTask] autoconfiguration). Without
@@ -38,7 +37,7 @@ final readonly class ScheduledTaskReader
     public function read(ContainerBuilder $container): ReadResult
     {
         $points = [];
-        foreach ($this->tasks($container) as [$point, , $id, $command, $method, $class]) {
+        foreach ($this->tasks($container) as [$point, , $id, $commandName, $method, $class]) {
             if (!$point instanceof PointId) {
                 if (AttributeReader::declaresAny($class)) {
                     $this->errors->add(\sprintf('service "%s": scheduled command task declares #[Slo] or #[IgnoreMonitoring] but cannot resolve the command name; set it with #[AsCommand] or the "command" attribute of the console.command tag.', $id));
@@ -51,7 +50,7 @@ final readonly class ScheduledTaskReader
             $points[$point->toString()] = $point;
             $this->attributes->apply($point, $class);
             // Command tasks read #[Slo] from the class only; a missing method fails in Symfony at run time.
-            if (!$command && $class->hasMethod($method)) {
+            if ($commandName === null && $class->hasMethod($method)) {
                 $this->attributes->apply($point, $class->getMethod($method));
             }
         }
@@ -61,20 +60,29 @@ final readonly class ScheduledTaskReader
     }
 
     /**
-     * The smallest interval among the tags of each point; a tag without one is logged unless it has an `until`.
+     * The smallest interval among the tags of each point that needs one: a point of a scheduled-task SLO that declares no
+     * stoppedAfter. A tag without an interval is logged unless it has an `until`.
      *
+     * @param list<SloDefinition> $definitions
      * @param Closure(string): void $log
      *
      * @return array<non-empty-string, positive-int> point id => minutes, sorted by point id
      */
-    public function derivedIntervals(ContainerBuilder $container, Closure $log): array
+    public function derivedIntervals(ContainerBuilder $container, array $definitions, Closure $log): array
     {
+        $wanted = $this->pointsWithoutDeclaredInterval($definitions);
         $minutes = [];
-        foreach ($this->tasks($container) as [$point, $tag, $id, $command, $method]) {
-            if (!$point instanceof PointId) {
+        foreach ($this->tasks($container) as [$point, $tag, $id, $commandName, $method]) {
+            if (!$point instanceof PointId || !isset($wanted[$point->id])) {
                 continue;
             }
-            $interval = ScheduleInterval::of($tag, $command ? $this->commandContext($point, $tag) : $this->serviceContext($id, $method, $tag));
+            // ContainerBuilder does not unescape "%" in the keys of a service argument.
+            if (str_contains($point->id, '%')) {
+                $log(\sprintf('slo: no stopped-after interval derived for scheduled task "%s": "%%" is not allowed in a compiled catalog key', $point->id));
+
+                continue;
+            }
+            $interval = ScheduleInterval::of($tag, TaskMessageContext::of($commandName, $id, $method, $tag));
             if ($interval instanceof StoppedAfter) {
                 $minutes[$point->id] = min($minutes[$point->id] ?? $interval->minutes, $interval->minutes);
             } elseif (($tag['until'] ?? null) === null) {
@@ -87,9 +95,29 @@ final readonly class ScheduledTaskReader
     }
 
     /**
-     * One entry per `scheduler.task` tag; the point is null for a command task whose name cannot be resolved.
+     * @param list<SloDefinition> $definitions
      *
-     * @return Generator<int, array{PointId|null, array<array-key, mixed>, non-empty-string, bool, non-empty-string, ReflectionClass<object>}, mixed, void>
+     * @return array<string, true>
+     */
+    private function pointsWithoutDeclaredInterval(array $definitions): array
+    {
+        $points = [];
+        foreach ($definitions as $definition) {
+            if ($definition->pointType() === PointType::ScheduledTask && $definition->stoppedAfter() === null) {
+                foreach ($definition->points() as $point) {
+                    $points[$point->id] = true;
+                }
+            }
+        }
+
+        return $points;
+    }
+
+    /**
+     * One entry per `scheduler.task` tag with the command name of a command task; the point is null for a command task
+     * whose name cannot be resolved.
+     *
+     * @return Generator<int, array{PointId|null, array<array-key, mixed>, non-empty-string, non-empty-string|null, non-empty-string, ReflectionClass<object>}, mixed, void>
      */
     private function tasks(ContainerBuilder $container): Generator
     {
@@ -100,48 +128,15 @@ final readonly class ScheduledTaskReader
             }
             foreach ($tags as $tag) {
                 $method = CommandName::tagMethod($tag);
-                $command = CommandName::isCommandTask($container, $id, $method);
-                $point = $command ? $this->commandPoint($container, $id, $method) : ScheduledTaskPoint::forService($id, $method);
-                yield [$point, \is_array($tag) ? $tag : [], $id, $command, $method, $class];
+                if (CommandName::isCommandTask($container, $id, $method)) {
+                    $name = CommandName::resolve($container, $id, $method);
+                    yield [$name === null ? null : ScheduledTaskPoint::forCommand($name), \is_array($tag) ? $tag : [], $id, $name, $method, $class];
+
+                    continue;
+                }
+                yield [ScheduledTaskPoint::forService($id, $method), \is_array($tag) ? $tag : [], $id, null, $method, $class];
             }
         }
-    }
-
-    private function commandPoint(ContainerBuilder $container, string $id, string $method): ?PointId
-    {
-        $name = CommandName::resolve($container, $id, $method);
-
-        return $name === null ? null : ScheduledTaskPoint::forCommand($name);
-    }
-
-    /**
-     * The RunCommandMessage input AddScheduleMessengerPass builds for the task.
-     *
-     * @param array<array-key, mixed> $tag
-     */
-    private function commandContext(PointId $point, array $tag): string
-    {
-        $name = substr($point->id, \strlen(ScheduledTaskPoint::COMMAND_PREFIX));
-        $arguments = $tag['arguments'] ?? '';
-        $input = match (true) {
-            \is_array($arguments) => (string) new ArrayInput(['command' => $name, ...$arguments]),
-            \is_string($arguments) && $arguments !== '' => $name . ' ' . $arguments,
-            default => $name,
-        };
-
-        return (string) new RunCommandMessage($input);
-    }
-
-    /**
-     * @param array<array-key, mixed> $tag
-     */
-    private function serviceContext(string $id, string $method, array $tag): string
-    {
-        if (!class_exists(ServiceCallMessage::class)) {
-            return '';
-        }
-
-        return (string) new ServiceCallMessage($id, $method, (array) ($tag['arguments'] ?? []));
     }
 
     private function scalar(mixed $value): string

@@ -41,6 +41,27 @@ final readonly class CatalogExtras
     ) {
     }
 
+    /**
+     * @param array<non-empty-string, positive-int> $scheduledTaskIntervals
+     */
+    public function withScheduledTaskIntervals(array $scheduledTaskIntervals): self
+    {
+        return new self(
+            $this->controllers,
+            $this->handlers,
+            $this->taggedPoints,
+            $this->operations,
+            $this->failureTransports,
+            $this->metricBuckets,
+            $this->httpIgnoredRoutes,
+            $this->warnings,
+            $this->controllerServices,
+            $this->hasHttpPoints,
+            $this->scheduledTasks,
+            $scheduledTaskIntervals,
+        );
+    }
+
     public function withHttpPoints(bool $hasHttpPoints): self
     {
         return new self(
