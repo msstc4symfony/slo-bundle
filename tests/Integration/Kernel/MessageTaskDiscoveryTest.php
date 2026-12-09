@@ -11,20 +11,26 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\SloName;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
+use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskMessage;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\IgnoredTaskMessage;
+use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\IgnoredTaskMessageHandler;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\Invalid\AbstractMarked;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\Invalid\AbstractMarkedHandler;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\Invalid\SecondSyncPricesHandler;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\PlainMessage;
+use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\PlainMessageHandler;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\SyncPrices;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\SyncPricesHandler;
 use Msstc4Symfony\SloBundle\Test\Integration\TestContainer;
 use Override;
+use PHPUnit\Framework\Attributes\RequiresMethod;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Messenger\MessageBusInterface;
 
+#[RequiresMethod(MessageBusInterface::class, 'dispatch')]
 final class MessageTaskDiscoveryTest extends KernelTestCase
 {
     #[Override]
@@ -65,6 +71,17 @@ final class MessageTaskDiscoveryTest extends KernelTestCase
     public function testIgnoredMarkedMessageIsIgnored(): void
     {
         self::assertSame(['scheduled_task:message:' . IgnoredTaskMessage::class => 'housekeeping only'], $this->catalog()->ignored());
+    }
+
+    public function testMarkedClassListReachesRuntime(): void
+    {
+        $container = TestContainer::compile([], static function (ContainerBuilder $container): void {
+            foreach ([SyncPricesHandler::class, IgnoredTaskMessageHandler::class, PlainMessageHandler::class] as $handler) {
+                $container->register($handler, $handler)->addTag('messenger.message_handler');
+            }
+        });
+
+        self::assertSame([[IgnoredTaskMessage::class, SyncPrices::class]], $container->getDefinition(ScheduledTaskMessage::class)->getArguments());
     }
 
     public function testSloOnTwoHandlersOfAMarkedMessageFails(): void

@@ -12,6 +12,7 @@ use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunOutcome;
 use Msstc4Symfony\SloBundle\Application\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
 use Msstc4Symfony\SloBundle\Infrastructure\Console\ConsoleCommandRunListener;
+use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskMessage;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRuns;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Console\FakeProcessEnvironment;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
@@ -239,7 +240,7 @@ final class ConsoleCommandRunListenerTest extends TestCase
         $this->writer = $writer;
         $tracker = new ScheduledTaskRunTracker($this->catalog, new RecordingEventRecorder(), $writer, new FakeClock(0), $trackerLogger);
         $this->messengerRuns = $messenger
-            ? new ScheduledTaskRuns($tracker, $this->catalog, new ExpectedFailureStub(), $this->logger)
+            ? new ScheduledTaskRuns($tracker, $this->catalog, new ExpectedFailureStub(), $this->logger, new ScheduledTaskMessage())
             : null;
         $this->listener = new ConsoleCommandRunListener($tracker, $this->environment, $this->logger, $this->messengerRuns);
         $this->dispatcher = new EventDispatcher();

@@ -585,6 +585,11 @@
   dragonmantank/cron-expression): every test that expects a derived interval needs the scheduler guard
   (`requireScheduler()` in `ScheduleIntervalTest`, `#[RequiresMethod(RecurringMessage::class, ...)]` elsewhere).
   Reproduce: `COMPOSER=composer.json composer update` in a scratch worktree.
+  Messenger-only (no scheduler) is a third profile nobody runs in CI: reproduce with `composer require --dev
+  symfony/messenger symfony/clock` in that scratch copy. A test kernel must omit `framework.scheduler` entirely there
+  (even `false` throws "handled by the scheduler extension, which is not registered"), see `MessageTaskRunTestKernel`.
+  Messenger metrics in kernel tests: a `messenger_message` SLO writes no `slo_events_total` (rules compute it), only
+  scheduled tasks do.
 - `slo:validate`: a declared stoppedAfter below 2 × scrape interval is an error, a derived one only a warning (the app
   cannot fix its schedule for the bundle; the message says `declare stoppedAfter`).
 - A scrape outage longer than Prometheus staleness (5m) empties `max(<gauge>)`: the `stale` rule resolves and the

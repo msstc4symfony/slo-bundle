@@ -12,6 +12,7 @@ use Msstc4Symfony\SloBundle\Application\Discovery\ScheduledTaskPoint;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunOutcome;
 use Msstc4Symfony\SloBundle\Application\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Domain\Enum\Outcome;
+use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskMessage;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskOutcomeMiddleware;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRunMiddleware;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRuns;
@@ -119,7 +120,7 @@ final class ScheduledTaskRunMiddlewareTest extends TestCase
                 }
             }],
         ]);
-        $self->bus = new MessageBus([new ScheduledTaskOutcomeMiddleware($runs), new DispatchAfterCurrentBusMiddleware(), new ScheduledTaskRunMiddleware($runs), new HandleMessageMiddleware($handlers)]);
+        $self->bus = new MessageBus([new ScheduledTaskOutcomeMiddleware($runs, new ScheduledTaskMessage()), new DispatchAfterCurrentBusMiddleware(), new ScheduledTaskRunMiddleware($runs), new HandleMessageMiddleware($handlers)]);
 
         try {
             $self->bus->dispatch(new stdClass());
@@ -183,7 +184,7 @@ final class ScheduledTaskRunMiddlewareTest extends TestCase
             $assembler->declare(ScheduledTaskPoint::forService('app.cleanup', '__invoke'), new Slo('cleanup.run', [new Availability(99)], deadline: '2m'));
         }, new CatalogExtras(failureTransports: ['failed']));
 
-        return new ScheduledTaskRuns(new ScheduledTaskRunTracker($catalog, $this->recorder, $this->writer, $this->clock, $this->logger), $catalog, new ExpectedFailureStub(), $this->logger);
+        return new ScheduledTaskRuns(new ScheduledTaskRunTracker($catalog, $this->recorder, $this->writer, $this->clock, $this->logger), $catalog, new ExpectedFailureStub(), $this->logger, new ScheduledTaskMessage());
     }
 
     /**
@@ -195,7 +196,7 @@ final class ScheduledTaskRunMiddlewareTest extends TestCase
         $clock = $this->clock;
 
         return new MessageBus([
-            new ScheduledTaskOutcomeMiddleware($runs),
+            new ScheduledTaskOutcomeMiddleware($runs, new ScheduledTaskMessage()),
             new class($afterHandler) implements MiddlewareInterface {
                 public function __construct(private readonly ?Throwable $failure)
                 {

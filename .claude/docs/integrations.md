@@ -115,8 +115,11 @@
 - С 1.4: старт — `ScheduledTaskRunMiddleware` (в каждой шине перед `handle_message`, `RegisterScheduledTaskMiddlewarePass`), исход
   запусков воркера — `ScheduledTaskRunListener` через `#[AsEventListener]` handled 0, failed 0 (после `SendFailedMessageForRetryListener`
   на 100, который ставит `willRetry()`), inline-запусков — `ScheduledTaskOutcomeMiddleware` (первый в шине). Регистрация в `services.php` только при
-  `class_exists(ServiceCallMessage)` и `class_exists(WorkerMessageReceivedEvent)`; подписка — автоконфигурацией FrameworkBundle.
-- Точка сообщения — `ScheduledTaskMessage::pointOf()`: `ServiceCallMessage` → `<serviceId>::<method>`, `RunCommandMessage` →
+  `class_exists(WorkerMessageReceivedEvent)` (с 1.7 Scheduler не нужен: помеченные `#[ScheduledTask]` сообщения
+  меряются с одним Messenger); подписка — автоконфигурацией FrameworkBundle. `ScheduledTaskMessage` — сервис (с 1.7) с
+  аргументом `$messageClasses` от `CollectSloDefinitionsPass`; внедрён в `ScheduledTaskRuns` и `ScheduledTaskOutcomeMiddleware`.
+- Точка сообщения — `ScheduledTaskMessage::pointOf()`: помеченный класс (точное совпадение `$message::class`, подкласс — не
+  задача) → `message:<FQCN>`; любая обработка — запуск (без проверки `ScheduledStamp`); `ServiceCallMessage` → `<serviceId>::<method>`, `RunCommandMessage` →
   `StringInput($input)->getFirstArgument()` (снимает кавычки `'app:foo'` от `ArrayInput`); `RedispatchMessage` и прочее → null.
   `StringInput` не падает на незакрытой кавычке (`'x` → токен `'x`), исключение парсера практически недостижимо.
 - Старт хранится в `WeakMap` по объекту сообщения (`Envelope::with()` его сохраняет; in-memory транспорт повторяет тот же объект).

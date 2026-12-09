@@ -14,7 +14,6 @@ use Msstc4Symfony\SloBundle\Test\Integration\TestContainer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
-use Symfony\Component\Scheduler\Messenger\ServiceCallMessage;
 use Symfony\Contracts\Service\ResetInterface;
 
 /**
@@ -30,8 +29,8 @@ final class KernelResetWiringTest extends TestCase
         foreach ([CompiledSloCatalog::class, RecordEventAction::class, RoutePointIndex::class, DeliveryStatusMapper::class, OperationMonitor::class] as $class) {
             yield $class => [$class];
         }
-        // Registered only with symfony/scheduler and symfony/messenger installed.
-        if (class_exists(ServiceCallMessage::class) && class_exists(WorkerMessageReceivedEvent::class)) {
+        // Registered only with symfony/messenger installed.
+        if (class_exists(WorkerMessageReceivedEvent::class)) {
             yield ScheduledTaskRuns::class => [ScheduledTaskRuns::class];
         }
     }

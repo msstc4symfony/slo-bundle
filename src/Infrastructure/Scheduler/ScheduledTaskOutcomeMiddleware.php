@@ -23,6 +23,7 @@ final readonly class ScheduledTaskOutcomeMiddleware implements MiddlewareInterfa
 {
     public function __construct(
         private ScheduledTaskRuns $runs,
+        private ScheduledTaskMessage $messages,
     ) {
     }
 
@@ -30,7 +31,7 @@ final readonly class ScheduledTaskOutcomeMiddleware implements MiddlewareInterfa
     public function handle(Envelope $envelope, StackInterface $stack): Envelope
     {
         $message = $envelope->getMessage();
-        if ($envelope->last(ConsumedByWorkerStamp::class) instanceof ConsumedByWorkerStamp || !ScheduledTaskMessage::isTaskMessage($message)) {
+        if ($envelope->last(ConsumedByWorkerStamp::class) instanceof ConsumedByWorkerStamp || !$this->messages->isTaskMessage($message)) {
             return $stack->next()->handle($envelope, $stack);
         }
 

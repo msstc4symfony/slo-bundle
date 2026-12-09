@@ -62,6 +62,7 @@ use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\RouteIndexBuilder;
 use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\RouteIndexFile;
 use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\RouteIndexStoreInterface;
 use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\WarmedRevisions;
+use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskMessage;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskOutcomeMiddleware;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRunListener;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRunMiddleware;
@@ -78,7 +79,6 @@ use Msstc4Symfony\SloBundle\Presentation\Command\ListCommand;
 use Msstc4Symfony\SloBundle\Presentation\Command\ValidateCommand;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\Messenger\Event\WorkerMessageReceivedEvent;
-use Symfony\Component\Scheduler\Messenger\ServiceCallMessage;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\abstract_arg;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
@@ -155,7 +155,10 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$logger', service(FailSafeLogger::class))
         ->arg('$messengerRuns', service(ScheduledTaskRuns::class)->nullOnInvalid())
     ;
-    if (class_exists(ServiceCallMessage::class) && class_exists(WorkerMessageReceivedEvent::class)) {
+    // Messenger alone runs scheduled tasks: messages marked #[ScheduledTask] need no symfony/scheduler.
+    if (class_exists(WorkerMessageReceivedEvent::class)) {
+        // CollectSloDefinitionsPass sets $messageClasses.
+        $services->set(ScheduledTaskMessage::class);
         $services->set(ScheduledTaskRuns::class)
             ->arg('$logger', service(FailSafeLogger::class))
             ->tag('kernel.reset', ['method' => 'reset'])

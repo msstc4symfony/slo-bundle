@@ -50,6 +50,7 @@ final class ScheduledTaskRuns implements ResetInterface
         private readonly CatalogDiagnosticsInterface $diagnostics,
         private readonly ExpectedFailureClassifierInterface $classifier,
         private readonly LoggerInterface $logger,
+        private readonly ScheduledTaskMessage $messages,
     ) {
         $this->pending = new WeakMap();
         $this->observed = new WeakMap();
@@ -64,7 +65,7 @@ final class ScheduledTaskRuns implements ResetInterface
         $point = null;
         try {
             $message = $envelope->getMessage();
-            $point = ScheduledTaskMessage::pointOf($message);
+            $point = $this->messages->pointOf($message);
             if (!$point instanceof PointId || $this->fromFailureTransport($envelope)) {
                 return;
             }

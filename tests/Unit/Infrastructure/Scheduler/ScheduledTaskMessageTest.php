@@ -8,6 +8,9 @@ use Closure;
 use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskMessage;
+use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\IgnoredTaskMessage;
+use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\PlainMessage;
+use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\SyncPrices;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresMethod;
 use PHPUnit\Framework\TestCase;
@@ -17,14 +20,52 @@ use Symfony\Component\Console\Messenger\RunCommandMessage;
 use Symfony\Component\Messenger\Message\RedispatchMessage;
 use Symfony\Component\Scheduler\Messenger\ServiceCallMessage;
 
-#[RequiresMethod(ServiceCallMessage::class, 'getServiceId')]
 final class ScheduledTaskMessageTest extends TestCase
 {
+    public function testMarkedClassIsATaskMessage(): void
+    {
+        $messages = new ScheduledTaskMessage([SyncPrices::class, IgnoredTaskMessage::class]);
+        $message = new SyncPrices();
+
+        self::assertTrue($messages->isTaskMessage($message));
+        self::assertSame('message:' . SyncPrices::class, $this->idOf($message, $messages));
+    }
+
+    public function testSubclassOfAMarkedClassIsNot(): void
+    {
+        $messages = new ScheduledTaskMessage([stdClass::class]);
+        $subclass = new class extends stdClass {};
+
+        self::assertFalse($messages->isTaskMessage($subclass));
+        self::assertNull($messages->pointOf($subclass));
+    }
+
+    public function testUnmarkedClassIsNoTaskMessage(): void
+    {
+        $messages = new ScheduledTaskMessage([SyncPrices::class]);
+
+        self::assertFalse($messages->isTaskMessage(new PlainMessage()));
+        self::assertNull($messages->pointOf(new PlainMessage()));
+    }
+
+    public function testCommandMessageIsATaskMessage(): void
+    {
+        self::assertTrue((new ScheduledTaskMessage())->isTaskMessage(new RunCommandMessage('app:sync-partners')));
+    }
+
+    #[RequiresMethod(ServiceCallMessage::class, 'getServiceId')]
+    public function testServiceCallIsATaskMessage(): void
+    {
+        self::assertTrue((new ScheduledTaskMessage())->isTaskMessage(new ServiceCallMessage('app.cleanup')));
+    }
+
+    #[RequiresMethod(ServiceCallMessage::class, 'getServiceId')]
     public function testServiceCallWithTheDefaultMethodResolves(): void
     {
         self::assertSame('app.cleanup::__invoke', $this->idOf(new ServiceCallMessage('app.cleanup')));
     }
 
+    #[RequiresMethod(ServiceCallMessage::class, 'getServiceId')]
     public function testServiceCallWithAMethodResolves(): void
     {
         self::assertSame('app.reports::daily', $this->idOf(new ServiceCallMessage('app.reports', 'daily')));
@@ -69,14 +110,15 @@ final class ScheduledTaskMessageTest extends TestCase
      * @param Closure(): object $message
      */
     #[DataProvider('unresolvableProvider')]
+    #[RequiresMethod(ServiceCallMessage::class, 'getServiceId')]
     public function testUnresolvableMessageHasNoPoint(Closure $message): void
     {
-        self::assertNull(ScheduledTaskMessage::pointOf($message()));
+        self::assertNull((new ScheduledTaskMessage([SyncPrices::class]))->pointOf($message()));
     }
 
-    private function idOf(object $message): ?string
+    private function idOf(object $message, ScheduledTaskMessage $messages = new ScheduledTaskMessage()): ?string
     {
-        $point = ScheduledTaskMessage::pointOf($message);
+        $point = $messages->pointOf($message);
         if ($point instanceof PointId) {
             self::assertSame(PointType::ScheduledTask, $point->type);
         }
