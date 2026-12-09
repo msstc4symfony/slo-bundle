@@ -59,7 +59,8 @@ final class CollectSloDefinitionsPass implements CompilerPassInterface
         $handlers = (new HandlerReader($attributes, $errors))->read($container, $failureTransports);
         $taggedPoints = (new TaggedPointReader($attributes, $errors))->read($container);
         $operations = (new OperationReader($assembler))->read($this->parameter($container, 'operations'));
-        $scheduledTasks = (new ScheduledTaskReader($attributes, $errors))->read($container);
+        $scheduledTaskReader = new ScheduledTaskReader($attributes, $errors);
+        $scheduledTasks = $scheduledTaskReader->read($container);
         $consoleCommands = (new ConsoleCommandReader($attributes, $errors))->read($container);
         $scheduledPoints = array_map(
             static fn (PointId $point): string => $point->id,
@@ -78,6 +79,7 @@ final class CollectSloDefinitionsPass implements CompilerPassInterface
             [...$handlers->warnings, ...$taggedPoints->warnings],
             $controllerReader->serviceIds($container),
             scheduledTasks: $scheduledPoints,
+            scheduledTaskIntervals: $scheduledTaskReader->derivedIntervals($container, fn (string $message) => $container->log($this, $message)),
         );
         $contents = $assembler->assemble(DefaultsReader::factory($container), $errors, $extras);
 

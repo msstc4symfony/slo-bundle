@@ -60,6 +60,7 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\Window;
  *     controller_services: array<non-empty-string, class-string>,
  *     has_http_points: bool,
  *     scheduled_tasks: list<non-empty-string>,
+ *     scheduled_task_intervals: array<non-empty-string, positive-int>,
  * }
  * @phpstan-type CatalogShape array{
  *     format: positive-int,
@@ -133,6 +134,7 @@ final class CatalogDump
                 'controller_services' => $extras->controllerServices,
                 'has_http_points' => $extras->hasHttpPoints,
                 'scheduled_tasks' => $extras->scheduledTasks,
+                'scheduled_task_intervals' => $extras->scheduledTaskIntervals,
             ],
             'point_index' => $pointIndex,
             'conflicted_points' => array_map(array_values(...), $conflictedPoints),
@@ -182,6 +184,7 @@ final class CatalogDump
             $extras['controller_services'],
             $extras['has_http_points'],
             $extras['scheduled_tasks'],
+            $extras['scheduled_task_intervals'],
         );
     }
 

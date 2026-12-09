@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Msstc4Symfony\SloBundle\Application\Binding\MetricBindingResolver;
 use Msstc4Symfony\SloBundle\Application\Binding\RevisionResolver;
 use Msstc4Symfony\SloBundle\Application\Catalog\List\Action as ListAction;
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
 use Msstc4Symfony\SloBundle\Application\Catalog\Validate\Action as ValidateAction;
 use Msstc4Symfony\SloBundle\Application\Coverage\Analyze\Action as CoverageAction;
 use Msstc4Symfony\SloBundle\Application\Evaluation\RecordEvent\Action as RecordEventAction;
@@ -168,6 +169,7 @@ return static function (ContainerConfigurator $container): void {
     ;
     $services->alias(OperationMonitorInterface::class, OperationMonitor::class)->public();
 
+    $services->set(StoppedAfterResolver::class);
     $services->set(ListAction::class);
     $services->set(ValidateAction::class)
         ->arg('$prometheusRules', param('msstc4symfony_slo.generation.prometheus.rules'))

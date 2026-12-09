@@ -23,6 +23,7 @@ final readonly class CatalogExtras
      * @param array<non-empty-string, class-string> $controllerServices controller service id => class, only ids that differ from the class name
      * @param bool $hasHttpPoints an http_route point carries an SLO or a conflicting SLO name; set by CatalogAssembler
      * @param list<non-empty-string> $scheduledTasks ids of the discovered scheduled_task points, sorted
+     * @param array<non-empty-string, positive-int> $scheduledTaskIntervals scheduled_task point id => stopped-after minutes derived from its schedule
      */
     public function __construct(
         public array $controllers = [],
@@ -36,6 +37,7 @@ final readonly class CatalogExtras
         public array $controllerServices = [],
         public bool $hasHttpPoints = false,
         public array $scheduledTasks = [],
+        public array $scheduledTaskIntervals = [],
     ) {
     }
 
@@ -53,6 +55,7 @@ final readonly class CatalogExtras
             $this->controllerServices,
             $hasHttpPoints,
             $this->scheduledTasks,
+            $this->scheduledTaskIntervals,
         );
     }
 }

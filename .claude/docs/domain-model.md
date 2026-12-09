@@ -72,3 +72,15 @@
   failure-транспорта допустим только у `ScheduledTask` (иначе `InvalidArgumentException`) и делает наблюдение не eligible для любой цели.
   `PointType::ScheduledTask` = `scheduled_task`; `expectedFailureIsGood` применим и к задачам (дефолт — `defaults.logic.expected_failure_is_good`).
 - Незавершённый запуск — плохое событие любой цели SLO задачи (availability, latency, combined): входит в bad и в total (формула — `known-issues.md`).
+
+## Stopped-after задач Scheduler (1.6, Task 4)
+
+- Эффективный интервал на пару (SLO, точка) — `Application\Catalog\StoppedAfterResolver::resolve()` → `ResolvedStoppedAfter(value, source)`:
+  не задача → `none`; `stoppedAfter: false` → `off`; объявленный → `declared`; иначе `CatalogExtras::$scheduledTaskIntervals[point->id]`
+  → `derived`; иначе `none`. Выведенные минуты лежат в extras дампа (`scheduled_task_intervals`), не в определении SLO, и в ревизию не входят.
+- `ScheduledTaskReader::derivedIntervals()` берёт минимум по тегам точки; контекст хешированного cron — строка `RunCommandMessage`
+  (как во `AddScheduleMessengerPass`) или `ServiceCallMessage`. Тег без интервала (кроме тега с `until`) пишется в лог компиляции контейнера:
+  `slo: no stopped-after interval derived for scheduled task "<id>" (<trigger> "<expr|freq>")`. Две cron-строки одной точки (03:00 и 15:00)
+  дают интервал каждой отдельно (30h), а не объединения (15h) — так задумано (спека 5.3).
+- `slo:list`: колонка «Stopped after» / JSON `stopped_after` (по точкам, одинаковые схлопываются; `null` у не-задач).
+  `slo:validate`: ошибка, если эффективный интервал < 2 × `scrape_interval_seconds`.

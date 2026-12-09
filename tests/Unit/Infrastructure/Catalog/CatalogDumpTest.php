@@ -53,6 +53,7 @@ final class CatalogDumpTest extends TestCase
             ['health'],
             ['a warning'],
             scheduledTasks: ['App\Task\Cleanup::__invoke', 'command:app:sync'],
+            scheduledTaskIntervals: ['App\Task\Cleanup::__invoke' => 90, 'command:app:sync' => 1800],
         );
         $errors = new DiscoveryErrors();
         $contents = $assembler->assemble(new DefinitionFactory('30d', ['5xx'], [], true, false), $errors, $extras);
@@ -76,6 +77,8 @@ final class CatalogDumpTest extends TestCase
         self::assertSame(['http_route:App\Controller::health' => 'probe'], $restored->ignored);
         self::assertTrue($restored->extras->hasHttpPoints);
         self::assertSame(['App\Task\Cleanup::__invoke', 'command:app:sync'], $restored->extras->scheduledTasks);
+        self::assertSame(['App\Task\Cleanup::__invoke' => 90, 'command:app:sync' => 1800], $dump['extras']['scheduled_task_intervals']);
+        self::assertSame(['App\Task\Cleanup::__invoke' => 90, 'command:app:sync' => 1800], $restored->extras->scheduledTaskIntervals);
     }
 
     /**

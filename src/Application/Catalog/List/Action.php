@@ -6,6 +6,8 @@ namespace Msstc4Symfony\SloBundle\Application\Catalog\List;
 
 use Msstc4Symfony\SloBundle\Application\Binding\MetricBindingResolver;
 use Msstc4Symfony\SloBundle\Application\Binding\RevisionResolver;
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterSource;
 use Msstc4Symfony\SloBundle\Application\Port\CatalogDiagnosticsInterface;
 use Msstc4Symfony\SloBundle\Application\Port\RouteCatalogInterface;
 use Msstc4Symfony\SloBundle\Application\Port\RouteInfo;
@@ -14,6 +16,7 @@ use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\Repository\SloCatalogInterface;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Objective;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 
 /**
  * @internal
@@ -26,6 +29,7 @@ final readonly class Action
         private RouteCatalogInterface $routes,
         private RevisionResolver $revisions,
         private MetricBindingResolver $bindings,
+        private StoppedAfterResolver $stoppedAfter,
     ) {
     }
 
@@ -78,7 +82,30 @@ final readonly class Action
             $points,
             $sharedPoints,
             $definition->runDeadline()?->toString(),
+            $this->stoppedAfter($definition),
         );
+    }
+
+    /**
+     * @return non-empty-string|null
+     */
+    private function stoppedAfter(SloDefinition $definition): ?string
+    {
+        if ($definition->pointType() !== PointType::ScheduledTask) {
+            return null;
+        }
+        $points = $definition->points();
+        usort($points, static fn (PointId $a, PointId $b): int => strcmp($a->toString(), $b->toString()));
+        $texts = [];
+        foreach ($points as $point) {
+            $resolved = $this->stoppedAfter->resolve($definition, $point);
+            $text = $resolved->value instanceof StoppedAfter
+                ? \sprintf('%s (%s)', $resolved->value->toString(), $resolved->source->value)
+                : ($resolved->source === StoppedAfterSource::Off ? 'off' : 'none (declare stoppedAfter)');
+            $texts[$text] = $text;
+        }
+
+        return implode(', ', $texts);
     }
 
     /**

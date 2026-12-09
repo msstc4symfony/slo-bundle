@@ -175,6 +175,29 @@ final class SloCommandsTest extends TestCase
         });
     }
 
+    #[RequiresMethod(Schedule::class, 'add')]
+    public function testScheduledTaskSlosShowTheirStoppedAfterInterval(): void
+    {
+        $this->withKernel(new SchedulerTestKernel(), function (ValidateCommand $validate, ListCommand $list): void {
+            $text = $this->listed($list);
+
+            $json = new CommandTester($list);
+            $json->execute(['--format' => 'json']);
+
+            self::assertMatchesRegularExpression('/^\| SLO +\|.*\| Stopped after +\|/m', $text);
+            self::assertMatchesRegularExpression('/^\| cleanup\.run +\| OK .*\| 6m \(derived\) +\|/m', $text);
+            $rows = json_decode($json->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame(['cleanup.run', 'partners.sync', 'report.daily'], $this->pluck($rows, 'name'));
+            self::assertSame(['6m (derived)', '75m (derived)', '30h (derived)'], $this->pluck($rows, 'stopped_after'));
+        });
+        $this->withKernel($this->paymentsKernel(), function (ValidateCommand $validate, ListCommand $list): void {
+            $json = new CommandTester($list);
+            $json->execute(['--format' => 'json']);
+
+            self::assertSame([null, null, null], $this->pluck(json_decode($json->getDisplay(), true, flags: JSON_THROW_ON_ERROR), 'stopped_after'));
+        });
+    }
+
     public function testTableCellsAreNotInterpretedAsConsoleMarkup(): void
     {
         $kernel = new RoutedTestKernel(

@@ -71,7 +71,7 @@ final class ListCommand extends Command
     private function table(OutputInterface $output, array $rows): void
     {
         $table = new Table($output);
-        $table->setHeaders(['SLO', 'Status', 'Objective', 'Target', 'Threshold', 'Window', 'Revision', 'Strategy', 'Type', 'Points']);
+        $table->setHeaders(['SLO', 'Status', 'Objective', 'Target', 'Threshold', 'Window', 'Revision', 'Strategy', 'Type', 'Points', 'Stopped after']);
         foreach ($rows as $row) {
             $table->addRow(array_map(OutputFormatter::escape(...), [
                 $row->name,
@@ -84,6 +84,7 @@ final class ListCommand extends Command
                 $this->lines($row->objectives, static fn (ObjectiveRow $o): string => $o->strategy ?? '-'),
                 $row->pointType,
                 $this->lines($row->points, static fn (PointRow $p): string => $p->routes === [] ? $p->point : $p->point . ' -> ' . implode(', ', $p->routes)),
+                $row->stoppedAfter ?? '-',
             ]));
         }
         $table->render();
@@ -122,6 +123,7 @@ final class ListCommand extends Command
             'point_type' => $row->pointType,
             'window' => $row->window,
             'deadline' => $row->deadline,
+            'stopped_after' => $row->stoppedAfter,
             'objectives' => array_map(static fn (ObjectiveRow $o): array => [
                 'kind' => $o->kind,
                 'target' => $o->target,

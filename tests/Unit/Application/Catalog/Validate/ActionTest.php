@@ -244,6 +244,22 @@ final class ActionTest extends TestCase
         self::assertStringContainsString('deadline 2m vs 5m', $output->errors[0]);
     }
 
+    public function testStoppedAfterBelowTwiceTheScrapeIntervalIsAnError(): void
+    {
+        $catalog = CatalogFixture::build(function ($assembler): void {
+            $assembler->declare($this->task('App\\Cleanup::__invoke'), new Slo('cleanup.run', [new Availability(99)], deadline: '5m', stoppedAfter: '1m'));
+            $assembler->declare($this->task('App\\Poll::__invoke'), new Slo('poll.run', [new Availability(99)], deadline: '5m'));
+            $assembler->declare($this->task('App\\Report::__invoke'), new Slo('report.run', [new Availability(99)], deadline: '5m'));
+            $assembler->declare($this->task('App\\Off::__invoke'), new Slo('off.run', [new Availability(99)], deadline: '5m', stoppedAfter: false));
+        }, new CatalogExtras(scheduledTaskIntervals: ['App\\Poll::__invoke' => 1, 'App\\Report::__invoke' => 2, 'App\\Off::__invoke' => 1]));
+
+        self::assertSame([
+            'SLO cleanup.run: stoppedAfter 1m of scheduled task App\\Cleanup::__invoke is below twice the scrape interval 60s (generation.prometheus.scrape_interval_seconds); the alert would fire between two scrapes',
+            'SLO poll.run: stoppedAfter 1m of scheduled task App\\Poll::__invoke is below twice the scrape interval 60s (generation.prometheus.scrape_interval_seconds); the alert would fire between two scrapes',
+        ], $this->validate($catalog, 60)->errors);
+        self::assertSame([], $this->validate($catalog, 30)->errors);
+    }
+
     private function validate(CompiledSloCatalog $catalog, int $scrapeIntervalSeconds): Output
     {
         return (new Action(

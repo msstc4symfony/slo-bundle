@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Msstc4Symfony\SloBundle\Application\Catalog\Validate;
 
 use Msstc4Symfony\SloBundle\Application\Binding\MetricBindingResolver;
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
 use Msstc4Symfony\SloBundle\Application\Discovery\SloDeclaration;
 use Msstc4Symfony\SloBundle\Application\Generation\BurnRatePolicy;
 use Msstc4Symfony\SloBundle\Application\Generation\GenerateRules\Action as GenerateRules;
@@ -16,12 +17,15 @@ use Msstc4Symfony\SloBundle\Domain\Enum\StrategyPreference;
 use Msstc4Symfony\SloBundle\Domain\Repository\SloCatalogInterface;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Deadline;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 
 /**
  * @internal
  */
 final readonly class Action
 {
+    private StoppedAfterResolver $stoppedAfter;
+
     public function __construct(
         private SloCatalogInterface $catalog,
         private CatalogDiagnosticsInterface $diagnostics,
@@ -31,7 +35,9 @@ final readonly class Action
         private bool $prometheusRules = true,
         private bool $prometheusAlerts = true,
         private int $scrapeIntervalSeconds = 60,
+        ?StoppedAfterResolver $stoppedAfter = null,
     ) {
+        $this->stoppedAfter = $stoppedAfter ?? new StoppedAfterResolver($diagnostics);
     }
 
     public function __invoke(): Output
@@ -97,7 +103,7 @@ final readonly class Action
             }
         }
 
-        array_push($errors, ...$this->deadlineErrors());
+        array_push($errors, ...$this->deadlineErrors(), ...$this->stoppedAfterErrors());
 
         return new Output(
             $this->sorted($errors),
@@ -123,6 +129,32 @@ final readonly class Action
                     $deadline->toString(),
                     $this->scrapeIntervalSeconds,
                 );
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * With fewer than two scrapes inside the interval, a task that runs on time can still look stopped.
+     *
+     * @return list<non-empty-string>
+     */
+    private function stoppedAfterErrors(): array
+    {
+        $errors = [];
+        foreach ($this->catalog->all() as $definition) {
+            foreach ($definition->points() as $point) {
+                $interval = $this->stoppedAfter->resolve($definition, $point)->value;
+                if ($interval instanceof StoppedAfter && $interval->seconds() < 2 * $this->scrapeIntervalSeconds) {
+                    $errors[] = \sprintf(
+                        'SLO %s: stoppedAfter %s of scheduled task %s is below twice the scrape interval %ds (generation.prometheus.scrape_interval_seconds); the alert would fire between two scrapes',
+                        $definition->name()->value,
+                        $interval->toString(),
+                        $point->id,
+                        $this->scrapeIntervalSeconds,
+                    );
+                }
             }
         }
 

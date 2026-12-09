@@ -11,10 +11,14 @@ use Msstc4Symfony\SloBundle\Application\Binding\MetricBindingResolver;
 use Msstc4Symfony\SloBundle\Application\Binding\RevisionResolver;
 use Msstc4Symfony\SloBundle\Application\Catalog\List\Action;
 use Msstc4Symfony\SloBundle\Application\Catalog\List\Row;
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
+use Msstc4Symfony\SloBundle\Application\Discovery\CatalogExtras;
+use Msstc4Symfony\SloBundle\Application\Port\RouteCatalogInterface;
 use Msstc4Symfony\SloBundle\Application\Port\RouteInfo;
 use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\Service\RevisionCalculator;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
+use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
 use Msstc4Symfony\SloBundle\Infrastructure\MetricsBundle\MetricsBundleSeriesCatalog;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\InMemoryRouteCatalog;
@@ -33,7 +37,7 @@ final class ActionTest extends TestCase
             new RouteInfo('other', '/o', [], 'B::x'),
         ]);
 
-        $rows = (new Action($catalog, $catalog, $routes, new RevisionResolver(new RevisionCalculator(), $catalog), new MetricBindingResolver($routes, $catalog, new MetricsBundleSeriesCatalog())))()->rows;
+        $rows = $this->rows($catalog, $routes);
 
         self::assertCount(1, $rows);
         self::assertSame('ok', $rows[0]->status);
@@ -55,9 +59,32 @@ final class ActionTest extends TestCase
             $assembler->declare($this->http('A::ok'), new Slo('a.ok', [new Availability(99)]));
         });
 
-        $rows = (new Action($catalog, $catalog, new InMemoryRouteCatalog(), new RevisionResolver(new RevisionCalculator(), $catalog), new MetricBindingResolver(new InMemoryRouteCatalog(), $catalog, new MetricsBundleSeriesCatalog())))()->rows;
+        $rows = $this->rows($catalog, new InMemoryRouteCatalog());
 
         self::assertSame(['a.ok' => null, 'cleanup.run' => '2m', 'report.run' => '5s'], array_column(array_map(static fn (Row $r): array => [$r->name, $r->deadline], $rows), 1, 0));
+    }
+
+    public function testTaskRowsCarryTheStoppedAfterOfEachPointCollapsingIdenticalOnes(): void
+    {
+        $catalog = CatalogFixture::build(function ($assembler): void {
+            $assembler->declare($this->task('App\\B::__invoke'), new Slo('sync.run', [new Availability(99)], deadline: '5m'));
+            $assembler->declare($this->task('App\\A::__invoke'), new Slo('sync.run', [new Availability(99)], deadline: '5m'));
+            $assembler->declare($this->task('App\\C::__invoke'), new Slo('mixed.run', [new Availability(99)], deadline: '5m'));
+            $assembler->declare($this->task('App\\D::__invoke'), new Slo('mixed.run', [new Availability(99)], deadline: '5m'));
+            $assembler->declare($this->task('App\\E::__invoke'), new Slo('declared.run', [new Availability(99)], deadline: '5m', stoppedAfter: '25h'));
+            $assembler->declare($this->task('App\\F::__invoke'), new Slo('off.run', [new Availability(99)], deadline: '5m', stoppedAfter: false));
+            $assembler->declare($this->http('A::ok'), new Slo('a.ok', [new Availability(99)]));
+        }, new CatalogExtras(scheduledTaskIntervals: ['App\\A::__invoke' => 90, 'App\\B::__invoke' => 90, 'App\\D::__invoke' => 360, 'App\\E::__invoke' => 5]));
+
+        $rows = $this->rows($catalog, new InMemoryRouteCatalog());
+
+        self::assertSame([
+            'a.ok' => null,
+            'declared.run' => '25h (declared)',
+            'mixed.run' => 'none (declare stoppedAfter), 6h (derived)',
+            'off.run' => 'off',
+            'sync.run' => '90m (derived)',
+        ], array_column(array_map(static fn (Row $r): array => [$r->name, $r->stoppedAfter], $rows), 1, 0));
     }
 
     public function testConflictsProduceOneDuplicateRowPerDeclaration(): void
@@ -68,7 +95,7 @@ final class ActionTest extends TestCase
             $assembler->declare($this->http('A::ok'), new Slo('a.ok', [new Availability(99)]));
         });
 
-        $rows = (new Action($catalog, $catalog, new InMemoryRouteCatalog(), new RevisionResolver(new RevisionCalculator(), $catalog), new MetricBindingResolver(new InMemoryRouteCatalog(), $catalog, new MetricsBundleSeriesCatalog())))()->rows;
+        $rows = $this->rows($catalog, new InMemoryRouteCatalog());
 
         self::assertSame(['a.ok', 'payment.create', 'payment.create'], array_map(static fn (Row $r): string => $r->name, $rows));
         self::assertSame(['ok', 'duplicate', 'duplicate'], array_map(static fn (Row $r): string => $r->status, $rows));
@@ -83,7 +110,7 @@ final class ActionTest extends TestCase
             $assembler->declare($this->http('A::a'), new Slo('payment.shared', [new Availability(99.9)]));
         });
 
-        $rows = (new Action($catalog, $catalog, new InMemoryRouteCatalog(), new RevisionResolver(new RevisionCalculator(), $catalog), new MetricBindingResolver(new InMemoryRouteCatalog(), $catalog, new MetricsBundleSeriesCatalog())))()->rows;
+        $rows = $this->rows($catalog, new InMemoryRouteCatalog());
 
         self::assertCount(1, $rows);
         self::assertSame(['http_route:A::a', 'http_route:A::b'], $rows[0]->sharedPoints);
@@ -96,7 +123,7 @@ final class ActionTest extends TestCase
             $assembler->declare(PointId::of(PointType::MessengerMessage, 'App\Msg'), new Slo('msg.handle', [new Availability(99)]));
         });
 
-        $rows = (new Action($catalog, $catalog, new InMemoryRouteCatalog(), new RevisionResolver(new RevisionCalculator(), $catalog), new MetricBindingResolver(new InMemoryRouteCatalog(), $catalog, new MetricsBundleSeriesCatalog())))()->rows;
+        $rows = $this->rows($catalog, new InMemoryRouteCatalog());
 
         self::assertSame([], $rows[0]->points[0]->routes);
     }
@@ -110,11 +137,34 @@ final class ActionTest extends TestCase
         });
         $routes = new InMemoryRouteCatalog([new RouteInfo('create', '/a', ['POST'], 'A::create')]);
 
-        $rows = (new Action($catalog, $catalog, $routes, new RevisionResolver(new RevisionCalculator(), $catalog), new MetricBindingResolver($routes, $catalog, new MetricsBundleSeriesCatalog())))()->rows;
+        $rows = $this->rows($catalog, $routes);
 
         self::assertSame('dup.x', $rows[0]->name);
         self::assertSame([null], array_map(static fn ($o): ?string => $o->strategy, $rows[0]->objectives));
         self::assertSame(['existing_series', 'dedicated'], array_map(static fn ($o): ?string => $o->strategy, $rows[2]->objectives));
+    }
+
+    /**
+     * @return list<Row>
+     */
+    private function rows(CompiledSloCatalog $catalog, RouteCatalogInterface $routes): array
+    {
+        return (new Action(
+            $catalog,
+            $catalog,
+            $routes,
+            new RevisionResolver(new RevisionCalculator(), $catalog),
+            new MetricBindingResolver($routes, $catalog, new MetricsBundleSeriesCatalog()),
+            new StoppedAfterResolver($catalog),
+        ))()->rows;
+    }
+
+    /**
+     * @param non-empty-string $id
+     */
+    private function task(string $id): PointId
+    {
+        return PointId::of(PointType::ScheduledTask, $id);
     }
 
     /**
