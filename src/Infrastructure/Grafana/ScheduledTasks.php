@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace Msstc4Symfony\SloBundle\Infrastructure\Grafana;
 
+use Msstc4Symfony\SloBundle\Application\Binding\Matcher;
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
 use Msstc4Symfony\SloBundle\Application\Generation\BoundObjective;
 use Msstc4Symfony\SloBundle\Application\Generation\GenerateDashboards\DashboardContext;
 use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use Msstc4Symfony\SloBundle\Infrastructure\MetricsBundle\SloMetric;
 use Msstc4Symfony\SloBundle\Infrastructure\Prometheus\PromQlBuilder;
+use Msstc4Symfony\SloBundle\Infrastructure\Prometheus\PromQlRenderer;
 use Override;
+use stdClass;
 
 /**
  * @internal
@@ -19,6 +24,7 @@ final readonly class ScheduledTasks implements DashboardInterface
     public function __construct(
         private PanelFactory $panels,
         private SloRows $sloRows,
+        private StoppedAfterResolver $stoppedAfter,
     ) {
     }
 
@@ -53,6 +59,7 @@ final readonly class ScheduledTasks implements DashboardInterface
                 ['color' => 'green', 'value' => null],
                 ['color' => 'red', 'value' => 1.0],
             ], width: 12, height: 8),
+            $this->sinceLastStart($objectives),
             ...$this->sloRows->panels($objectives),
         ];
     }
@@ -66,5 +73,48 @@ final readonly class ScheduledTasks implements DashboardInterface
     private function unfinishedRuns(): string
     {
         return \sprintf('sum by (slo) (sum_over_time(%s{application="$application",objective=""}[$__range]))', PromQlBuilder::UNFINISHED_RUNS_RECORD);
+    }
+
+    /**
+     * @param non-empty-list<BoundObjective> $objectives
+     */
+    private function sinceLastStart(array $objectives): Panel
+    {
+        $tasks = [];
+        $intervals = [];
+        foreach ($objectives as $bound) {
+            foreach ($bound->definition->points() as $point) {
+                $tasks[$point->id] = true;
+                $value = $this->stoppedAfter->resolve($bound->definition, $point)->value;
+                if ($value instanceof StoppedAfter) {
+                    $intervals[$point->id] = $value->seconds();
+                }
+            }
+        }
+        $tasks = array_map(strval(...), array_keys($tasks));
+        sort($tasks, SORT_STRING);
+        ksort($intervals, SORT_STRING);
+
+        $gauge = BaseSeries::of(SloMetric::SCHEDULED_TASK_LAST_STARTED->value, PromQlRenderer::matcher(Matcher::regex('task', PromQlRenderer::alternation($tasks))));
+        $queries = [new Query(\sprintf('time() - max by (task) (%s)', $gauge), instant: true, table: true)];
+        if ($intervals !== []) {
+            $queries[] = new Query(
+                implode(' or ', array_map(
+                    static fn (string $task, int $seconds): string => \sprintf('label_replace(vector(%d), "task", "%s", "", "")', $seconds, addcslashes($task, '"\\')),
+                    array_map(strval(...), array_keys($intervals)),
+                    $intervals,
+                )),
+                instant: true,
+                table: true,
+            );
+        }
+
+        return $this->panels->table('Since last start', $queries, 's', [
+            ['id' => 'merge', 'options' => new stdClass()],
+            ['id' => 'organize', 'options' => [
+                'excludeByName' => ['Time' => true],
+                'renameByName' => ['Value' => 'Since last start', 'Value #A' => 'Since last start', 'Value #B' => 'Stopped after'],
+            ]],
+        ], width: 12, height: 8);
     }
 }

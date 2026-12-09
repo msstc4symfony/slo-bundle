@@ -196,6 +196,7 @@ return static function (ContainerConfigurator $container): void {
     $services->alias(RuleFileBuilderInterface::class, RuleGroupsBuilder::class);
     $services->set(GrafanaFileBuilder::class)
         ->factory([GrafanaFileBuilder::class, 'standard'])
+        ->arg('$stoppedAfter', service(StoppedAfterResolver::class))
         ->arg('$datasourceUid', param('msstc4symfony_slo.generation.grafana.datasource_uid'))
         ->arg('$folder', param('msstc4symfony_slo.generation.grafana.folder'))
     ;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Msstc4Symfony\SloBundle\Infrastructure\Grafana;
 
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
 use Msstc4Symfony\SloBundle\Application\Generation\GenerateDashboards\Action;
 use Msstc4Symfony\SloBundle\Application\Generation\GenerateDashboards\DashboardContext;
 use Msstc4Symfony\SloBundle\Application\Generation\GeneratedFile;
@@ -37,7 +38,7 @@ final readonly class GrafanaFileBuilder implements GrafanaFileBuilderInterface
      * @param non-empty-string $datasourceUid default of the dashboards' `datasource` variable
      * @param non-empty-string $folder
      */
-    public static function standard(string $datasourceUid = 'prometheus', string $folder = 'SLO'): self
+    public static function standard(StoppedAfterResolver $stoppedAfter, string $datasourceUid = 'prometheus', string $folder = 'SLO'): self
     {
         $panels = new PanelFactory();
         $rows = new SloRows($panels, new PromQlBuilder());
@@ -48,7 +49,7 @@ final readonly class GrafanaFileBuilder implements GrafanaFileBuilderInterface
                 new HttpRoutes($panels, $rows),
                 new Messenger($panels, $rows),
                 new BusinessOperations($panels, $rows),
-                new ScheduledTasks($panels, $rows),
+                new ScheduledTasks($panels, $rows, $stoppedAfter),
                 new SloOverview($panels, $rows),
                 new MonitoringCoverage($panels),
             ],

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Msstc4Symfony\SloBundle\Test\Unit\Application\Generation\GenerateDashboards;
 
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
 use Msstc4Symfony\SloBundle\Application\Generation\GenerateDashboards\Input;
 use Msstc4Symfony\SloBundle\Application\Generation\GeneratedFile;
 use Msstc4Symfony\SloBundle\Application\Generation\Selector;
@@ -107,6 +108,39 @@ final class ActionTest extends TestCase
         self::assertSame([false], $unfinished[0]->column('targets', 'range'));
     }
 
+    public function testSinceLastStartTableReadsTheLastStartGaugeOfEveryTaskAndHasNoIntervalColumnWithoutOne(): void
+    {
+        $table = $this->sinceLastStart($this->dashboards()['grafana/dashboards/slo-scheduled-tasks.json']);
+
+        self::assertSame('table', $table->get('type'));
+        self::assertSame(
+            ['time() - max by (task) (symfony_slo_scheduled_task_last_started_timestamp_seconds{application="$application",component=~"$component",task=~"App\\\\\\\\Task\\\\\\\\CleanupTask\\\\:\\\\:__invoke|command\\\\:app\\\\:sync\\\\-partners"})'],
+            $table->column('targets', 'expr'),
+        );
+        self::assertSame([true], $table->column('targets', 'instant'));
+        self::assertSame(['merge', 'organize'], $table->column('transformations', 'id'));
+        self::assertSame('s', $table->get('fieldConfig.defaults.unit'));
+    }
+
+    public function testSinceLastStartTableJoinsTheStoppedAfterIntervalOfTasksThatHaveOne(): void
+    {
+        $catalog = GenerationFixture::dailyTaskCatalog();
+        $output = GenerationFixture::dashboardsAction($catalog)(GenerationFixture::dashboardsInput());
+        $dashboard = JsonView::decode($this->file($output->files->files, 'grafana/dashboards/slo-scheduled-tasks.json'));
+        $table = $this->sinceLastStart($dashboard);
+
+        self::assertSame(
+            [
+                'time() - max by (task) (symfony_slo_scheduled_task_last_started_timestamp_seconds{application="$application",component=~"$component",task=~"command\\\\:app\\\\:daily\\\\-report"})',
+                'label_replace(vector(108000), "task", "command:app:daily-report", "", "")',
+            ],
+            $table->column('targets', 'expr'),
+        );
+        self::assertSame(['A', 'B'], $table->column('targets', 'refId'));
+        self::assertSame(['merge', 'organize'], $table->column('transformations', 'id'));
+        self::assertSame('Stopped after', $table->get('transformations.1.options.renameByName.Value #B'));
+    }
+
     public function testEveryQueryPanelDeclaresNoValue(): void
     {
         foreach ($this->dashboards() as $path => $dashboard) {
@@ -203,12 +237,12 @@ final class ActionTest extends TestCase
 
         self::assertSame('SLO: Scheduled Tasks (shop: web, worker)', $dashboard->get('title'));
         $titles = $dashboard->column('panels', 'title');
-        self::assertSame(['Runs started by task', 'Runs finished by task and outcome', 'p95 run duration by task', 'Runs counted unfinished over the time range'], \array_slice($titles, 0, 4));
+        self::assertSame(['Runs started by task', 'Runs finished by task and outcome', 'p95 run duration by task', 'Runs counted unfinished over the time range', 'Since last start'], \array_slice($titles, 0, 5));
         self::assertContains('cleanup.run / availability', $titles);
         self::assertContains('cleanup.run / latency', $titles);
         self::assertContains('partners.sync / availability', $titles);
         self::assertNotContains('checkout.pay / availability', $titles);
-        self::assertCount(4 + 3 * 7, $titles, 'four run panels and seven panels for each of the three task objectives');
+        self::assertCount(5 + 3 * 7, $titles, 'five run panels and seven panels for each of the three task objectives');
     }
 
     public function testMonitoringCoverageEmbedsTheCatalogStateAsAMarkdownTable(): void
@@ -231,7 +265,8 @@ final class ActionTest extends TestCase
 
     public function testProvisioningPointsAtTheConfiguredFolderAndTheGrafanaDashboardDirectory(): void
     {
-        $output = GenerationFixture::dashboardsAction(GenerationFixture::catalog(), GrafanaFileBuilder::standard('prom-main', 'Reliability'))(new Input(new Selector('shop', [])));
+        $catalog = GenerationFixture::catalog();
+        $output = GenerationFixture::dashboardsAction($catalog, GrafanaFileBuilder::standard(new StoppedAfterResolver($catalog), 'prom-main', 'Reliability'))(new Input(new Selector('shop', [])));
 
         self::assertSame(
             <<<'YAML'
@@ -261,6 +296,14 @@ final class ActionTest extends TestCase
         self::assertIsString($points);
         self::assertStringContainsString('| checkout_pay | http_route | monitored |', $points);
         self::assertStringNotContainsString('| health | http_route | unmonitored |', $points);
+    }
+
+    private function sinceLastStart(JsonView $dashboard): JsonView
+    {
+        $tables = array_values(array_filter($dashboard->views('panels'), static fn (JsonView $panel): bool => $panel->get('title') === 'Since last start'));
+        self::assertCount(1, $tables);
+
+        return $tables[0];
     }
 
     /**

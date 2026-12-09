@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace Msstc4Symfony\SloBundle\Test\Unit\Infrastructure\Grafana;
 
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
 use Msstc4Symfony\SloBundle\Application\Coverage\Analyze\CoverageKind;
 use Msstc4Symfony\SloBundle\Application\Coverage\Analyze\KindCoverage;
 use Msstc4Symfony\SloBundle\Application\Coverage\Analyze\Output;
+use Msstc4Symfony\SloBundle\Application\Discovery\CatalogExtras;
 use Msstc4Symfony\SloBundle\Application\Generation\GenerateDashboards\DashboardContext;
 use Msstc4Symfony\SloBundle\Application\Generation\Selector;
 use Msstc4Symfony\SloBundle\Infrastructure\Grafana\PanelFactory;
 use Msstc4Symfony\SloBundle\Infrastructure\Grafana\ScheduledTasks;
 use Msstc4Symfony\SloBundle\Infrastructure\Grafana\SloRows;
 use Msstc4Symfony\SloBundle\Infrastructure\Prometheus\PromQlBuilder;
+use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
 use PHPUnit\Framework\TestCase;
 
 final class ScheduledTasksTest extends TestCase
@@ -40,7 +43,7 @@ final class ScheduledTasksTest extends TestCase
     {
         $panels = new PanelFactory();
 
-        return new ScheduledTasks($panels, new SloRows($panels, new PromQlBuilder()));
+        return new ScheduledTasks($panels, new SloRows($panels, new PromQlBuilder()), new StoppedAfterResolver(CatalogFixture::build(static function (): void {}, new CatalogExtras())));
     }
 
     private function context(): DashboardContext

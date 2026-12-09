@@ -11,6 +11,7 @@ namespace Msstc4Symfony\SloBundle\Infrastructure\Grafana;
  * @phpstan-import-type ValueMapping from Panel
  * @phpstan-import-type FieldDefaults from Panel
  * @phpstan-import-type PanelOptions from Panel
+ * @phpstan-import-type Transformation from Panel
  *
  * @internal
  */
@@ -66,6 +67,19 @@ final readonly class PanelFactory
     }
 
     /**
+     * @param non-empty-list<Query> $queries
+     * @param non-empty-list<Transformation> $transformations
+     * @param int<1, 24> $width
+     * @param positive-int $height
+     */
+    public function table(string $title, array $queries, string $unit, array $transformations, int $width = 12, int $height = 8): Panel
+    {
+        $panel = $this->query('table', $title, $queries, ['unit' => $unit], ['showHeader' => true], $width, $height);
+
+        return new Panel([...$panel->json, 'transformations' => $transformations], $width, $height);
+    }
+
+    /**
      * @param int<1, 24> $width
      * @param positive-int $height
      */
@@ -104,7 +118,7 @@ final readonly class PanelFactory
     }
 
     /**
-     * @param 'timeseries'|'stat'|'gauge' $type
+     * @param 'timeseries'|'stat'|'gauge'|'table' $type
      * @param non-empty-list<Query> $queries
      * @param FieldDefaults $defaults
      * @param PanelOptions $options
@@ -121,6 +135,9 @@ final readonly class PanelFactory
                 'legendFormat' => $query->legend,
                 'refId' => \chr(ord('A') + $index),
             ];
+            if ($query->table) {
+                $target['format'] = 'table';
+            }
             if ($query->instant) {
                 $target['instant'] = true;
                 $target['range'] = false;

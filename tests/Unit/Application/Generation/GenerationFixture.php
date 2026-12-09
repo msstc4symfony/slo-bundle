@@ -143,7 +143,7 @@ final class GenerationFixture
      */
     public static function dashboardsAction(CompiledSloCatalog $catalog, ?GrafanaFileBuilder $builder = null, array $ignoredRoutes = []): DashboardsAction
     {
-        return new DashboardsAction(self::collector($catalog), new CoverageAction($catalog, $catalog, self::routes(), new MetricsBundleSeriesCatalog()), $builder ?? GrafanaFileBuilder::standard(), $catalog, new MetricsBundleSeriesCatalog(), $ignoredRoutes);
+        return new DashboardsAction(self::collector($catalog), new CoverageAction($catalog, $catalog, self::routes(), new MetricsBundleSeriesCatalog()), $builder ?? GrafanaFileBuilder::standard(new StoppedAfterResolver($catalog)), $catalog, new MetricsBundleSeriesCatalog(), $ignoredRoutes);
     }
 
     public static function dashboardsInput(): DashboardsInput
