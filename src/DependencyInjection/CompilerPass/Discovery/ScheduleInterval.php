@@ -141,11 +141,19 @@ final class ScheduleInterval
     private static function walkedDays(string $expression): int
     {
         $fields = preg_split('/\s+/', trim($expression));
-        if ($fields === false || \count($fields) < 5) {
+        if ($fields === false || \count($fields) !== 5) {
             return self::WALKED_DAYS;
         }
 
-        return \in_array($fields[4], ['*', '?'], true) && !str_contains(strtoupper($fields[2]), 'W') ? self::WALKED_DAYS : self::WALKED_DAYS_BY_WEEKDAY;
+        $any = ['*', '?'];
+        if (\in_array($fields[4], $any, true)) {
+            return str_contains(strtoupper($fields[2]), 'W') ? self::WALKED_DAYS_BY_WEEKDAY : self::WALKED_DAYS;
+        }
+
+        // Plain weekdays in every month repeat weekly; the 4-year walk sees every gap.
+        $weekly = \in_array($fields[2], $any, true) && \in_array($fields[3], $any, true) && preg_match('/[#L]/i', $fields[4]) !== 1;
+
+        return $weekly ? self::WALKED_DAYS : self::WALKED_DAYS_BY_WEEKDAY;
     }
 
     /**

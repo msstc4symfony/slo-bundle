@@ -87,6 +87,21 @@ final class ScheduleIntervalTest extends TestCase
         self::assertNull(ScheduleInterval::of(['trigger' => 'cron', 'expression' => '0 0 * 1,7 5#5'], '@app.task'));
     }
 
+    public function testPlainWeekdaysInEveryMonthKeepTheirWeeklyGap(): void
+    {
+        $this->requireCron();
+
+        self::assertSame('90h', $this->interval(['trigger' => 'cron', 'expression' => '0 9 * * 1-5']));
+    }
+
+    public function testWeekdaysOfRestrictedMonthsWaitFromJulyToJanuary(): void
+    {
+        $this->requireCron();
+
+        // Friday 30 July 2027 to Monday 3 January 2028: 157 days, plus a quarter.
+        self::assertSame('4710h', $this->interval(['trigger' => 'cron', 'expression' => '0 9 * 1,7 1-5']));
+    }
+
     public function testAHashedCronResolvesWithTheMessageAsContext(): void
     {
         $this->requireCron();
