@@ -40,7 +40,7 @@ final class RuleGroupsBuilderTest extends TestCase
             array_keys($groups),
         );
         $summary = 'Scheduled task App\Task\CleanupTask::__invoke of SLO cleanup.run has not started for more than 30h';
-        $labels = ['application' => 'shop', 'severity' => 'ticket', 'slo' => 'cleanup.run', 'task' => GenerationFixture::CLEANUP_TASK];
+        $labels = static fn (string $reason): array => ['application' => 'shop', 'reason' => $reason, 'severity' => 'ticket', 'slo' => 'cleanup.run', 'task' => GenerationFixture::CLEANUP_TASK];
         self::assertSame([
             'interval' => '1m',
             'name' => 'slo-cleanup.run-not-running',
@@ -49,14 +49,14 @@ final class RuleGroupsBuilderTest extends TestCase
                     'alert' => 'SloScheduledTaskNotRunning',
                     'annotations' => ['summary' => $summary],
                     'expr' => (new PromQlBuilder())->notRunning($selector, $cleanup, StoppedAfter::fromString('30h')),
-                    'labels' => $labels,
+                    'labels' => $labels('stale'),
                 ],
                 [
                     'alert' => 'SloScheduledTaskNotRunning',
                     'annotations' => ['summary' => $summary],
                     'expr' => (new PromQlBuilder())->neverStarted($selector, $cleanup),
                     'for' => '30h',
-                    'labels' => $labels,
+                    'labels' => $labels('never_started'),
                 ],
             ],
         ], $groups['slo-cleanup.run-not-running']);
@@ -67,6 +67,8 @@ final class RuleGroupsBuilderTest extends TestCase
         self::assertStringContainsString('> 5400', $groups['slo-partners.sync-not-running']['rules'][0]['expr']);
         self::assertIsArray($groups['slo-partners.sync-not-running']['rules'][1]);
         self::assertSame('90m', $groups['slo-partners.sync-not-running']['rules'][1]['for']);
+        self::assertIsString($groups['slo-partners.sync-not-running']['rules'][1]['expr']);
+        self::assertStringStartsWith('absent(', $groups['slo-partners.sync-not-running']['rules'][1]['expr']);
     }
 
     public function testNoStoppedTasksLeaveTheAlertsUnchanged(): void

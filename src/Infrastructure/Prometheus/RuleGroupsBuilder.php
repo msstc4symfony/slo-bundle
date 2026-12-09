@@ -246,7 +246,7 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
 
     /**
      * A stale start, and a gauge that never appeared: the latter waits the interval with `for`, so a new task does not
-     * alert before its first run is due.
+     * alert before its first run is due. `reason` keeps the two rules (and their ALERTS series) apart.
      *
      * @return array{RuleShape, RuleShape}
      */
@@ -256,8 +256,8 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
         $annotations = ['summary' => \sprintf('Scheduled task %s of SLO %s has not started for more than %s', $task->task->id, $task->slo->value, $task->after->toString())];
 
         return [
-            ['alert' => AlertNames::NOT_RUNNING, 'expr' => $this->promQl->notRunning($selector, $task->task, $task->after), 'labels' => $labels, 'annotations' => $annotations],
-            ['alert' => AlertNames::NOT_RUNNING, 'expr' => $this->promQl->neverStarted($selector, $task->task), 'for' => $task->after->toString(), 'labels' => $labels, 'annotations' => $annotations],
+            ['alert' => AlertNames::NOT_RUNNING, 'expr' => $this->promQl->notRunning($selector, $task->task, $task->after), 'labels' => [...$labels, 'reason' => 'stale'], 'annotations' => $annotations],
+            ['alert' => AlertNames::NOT_RUNNING, 'expr' => $this->promQl->neverStarted($selector, $task->task), 'for' => $task->after->toString(), 'labels' => [...$labels, 'reason' => 'never_started'], 'annotations' => $annotations],
         ];
     }
 

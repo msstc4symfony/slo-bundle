@@ -74,6 +74,13 @@ final class PromtoolTest extends TestCase
         $this->promtool($this->scratch, ['test', 'rules', 'not-running.test.yml']);
     }
 
+    public function testStoppedTaskRulesPassTheFatalDuplicateRulesLint(): void
+    {
+        $output = GenerationFixture::action(GenerationFixture::dailyTaskCatalog())(GenerationFixture::input());
+
+        $this->promtool($this->scratch, ['check', 'rules', '--lint=duplicate-rules', '--lint-fatal', ...$this->dump($output->files->files)]);
+    }
+
     public function testSlothQueriesOfTasksAgreeWithTheRecordingRules(): void
     {
         $output = GenerationFixture::slothAction(GenerationFixture::catalog())(new SlothInput(new Selector('shop', ['worker', 'web'])));

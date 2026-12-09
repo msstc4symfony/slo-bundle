@@ -40,6 +40,7 @@ tests:
         exp_alerts:
           - exp_labels:
               application: shop
+              reason: stale
               severity: ticket
               slo: daily.report
               task: command:app:daily-report
@@ -61,6 +62,7 @@ tests:
         exp_alerts:
           - exp_labels:
               application: shop
+              reason: never_started
               severity: ticket
               slo: daily.report
               task: command:app:daily-report
@@ -85,6 +87,7 @@ tests:
         exp_alerts:
           - exp_labels:
               application: shop
+              reason: never_started
               severity: ticket
               slo: daily.report
               task: command:app:daily-report

@@ -542,8 +542,11 @@
 
 - The gauge is set only on a run start, so a task that never started has no series. `absent_over_time(gauge[W])` was
   rejected: it returns 1 when the range holds no sample at all, so a new task (or an empty TSDB) alerted at the first
-  evaluation. Final shape: two rules per task, same alertname, labels and summary, in `slo-<name>-not-running`:
-  `time() - max(gauge) > W` (no `for`) and `absent(gauge)` with `for: W`. A new task alerts only W after the deploy
+  evaluation. Final shape: two rules per task, same alertname and summary, in `slo-<name>-not-running`:
+  `time() - max(gauge) > W` (no `for`, `reason: stale`) and `absent(gauge)` with `for: W` (`reason: never_started`).
+  Without `reason` the two rules duplicate alertname + labels: `promtool check rules --lint-fatal` fails on the
+  duplicate-rules lint (gated by `PromtoolTest::testStoppedTaskRulesPassTheFatalDuplicateRulesLint`) and both could
+  write the same `ALERTS` series. `reason` is not in Alertmanager `group_by` or inhibit `equal`. A new task alerts only W after the deploy
   if it never starts; a series that disappears alerts W after it went stale (~5m after its last sample).
 - The `for` state of the `absent` rule survives a Prometheus restart only within `--rules.alert.for-outage-tolerance`
   (1h by default): after a longer outage the never-started alert waits W again.

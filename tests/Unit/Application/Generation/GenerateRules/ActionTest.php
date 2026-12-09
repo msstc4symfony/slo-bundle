@@ -254,19 +254,25 @@ final class ActionTest extends TestCase
                 if ($rule['alert'] === 'SloScheduledTaskNotRunning') {
                     self::assertIsString($rule['expr']);
                     self::assertIsString($rule['labels']['task']);
-                    $for = $rule['for'] ?? 'stale';
+                    self::assertIsString($rule['labels']['reason']);
+                    $for = $rule['for'] ?? '-';
                     self::assertIsString($for);
-                    $notRunning[] = $group['name'] . ' ' . $rule['labels']['task'] . ' ' . $for;
+                    $expr = match (true) {
+                        str_starts_with($rule['expr'], 'time() - ') => 'time()',
+                        str_starts_with($rule['expr'], 'absent(') => 'absent()',
+                        default => $rule['expr'],
+                    };
+                    $notRunning[] = implode(' ', [$group['name'], $rule['labels']['task'], $rule['labels']['reason'], $expr, $for]);
                 }
             }
         }
         self::assertSame([
-            'slo-a.declared-not-running command:app:declared stale',
-            'slo-a.declared-not-running command:app:declared 90m',
-            'slo-b.derived-not-running command:app:derived-a stale',
-            'slo-b.derived-not-running command:app:derived-a 30h',
-            'slo-b.derived-not-running command:app:derived-b stale',
-            'slo-b.derived-not-running command:app:derived-b 30h',
+            'slo-a.declared-not-running command:app:declared stale time() -',
+            'slo-a.declared-not-running command:app:declared never_started absent() 90m',
+            'slo-b.derived-not-running command:app:derived-a stale time() -',
+            'slo-b.derived-not-running command:app:derived-a never_started absent() 30h',
+            'slo-b.derived-not-running command:app:derived-b stale time() -',
+            'slo-b.derived-not-running command:app:derived-b never_started absent() 30h',
         ], $notRunning);
     }
 
