@@ -15,13 +15,19 @@
   - Off with `generation.prometheus.alerts: false`.
 - Gauge `symfony_slo_scheduled_task_last_started_timestamp_seconds{task}`, written with every run start.
 - `#[Slo(stoppedAfter: ...)]` on scheduled-task SLOs: `<int>m|h|d` (1 minute to 400 days), or `false` for no alert.
-  - Omitted: derived from `#[AsCronTask]` / `#[AsPeriodicTask]` at compile time, in UTC.
-  - Interval = longest gap + jitter + grace (a quarter of the gap, at least 5 minutes), +1h for timezones with DST.
+  - Omitted: derived from `#[AsCronTask]` / `#[AsPeriodicTask]` at compile time, in UTC, for the points of SLOs that
+    declare none.
+  - Interval = longest gap + jitter + grace (a quarter of the gap, at least 5 minutes), +1h for timezones with DST
+    (a cron task without `timezone`: the PHP default timezone).
+  - A calendar frequency (`1 month`) takes its longest step over a year; cron walks measure the gap across the cycle
+    end.
+  - A task whose point id contains `%` gets no derived interval (a compilation-log line).
   - Several schedules of one task: the smallest; `until`: none.
   - Console commands run by cron or CI get the alert only with a declared value.
-  - `slo:validate` rejects a value below twice the scrape interval.
+  - `slo:validate` rejects a declared value below twice the scrape interval and warns about a derived one.
 - `slo:list` column "Stopped after" (value and source: `declared`, `derived`, `off`, `none`).
-- Scheduled Tasks dashboard: table "Since last start" with the stopped-after interval per task.
+- Scheduled Tasks dashboard: table "Since last start" with the stopped-after interval per task (the smallest when a
+  task is in several SLOs), sorted by task.
 - `dragonmantank/cron-expression` as a suggested dependency (cron schedules are derived only with it).
 
 ### Changed
@@ -29,7 +35,6 @@
 - The README no longer lists "the task stopped running" as a non-goal.
 - `RuleFileBuilderInterface::alertRules()` gained an optional parameter (internal).
 - `CatalogDump::FORMAT` is 5: clear the cache on upgrade.
-- A `%` in the id of a scheduled service fails the container compilation (the compiled catalog cannot hold it).
 - Regenerate the rules, dashboards and Alertmanager file: `slo:generate --check` reports drift.
 
 ## [1.5.0] - 2026-12-01

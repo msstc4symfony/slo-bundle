@@ -553,11 +553,31 @@
 - Scheduled-task SLOs need a `deadline` or a latency objective: a test catalog without one silently yields no definition
   (`CatalogFixture` drops discovery errors), so the generated files are just `groups: []`.
 - The interval is derived at compile time in UTC (`ScheduleInterval`); a timezone with DST transitions before 2030 only
-  adds one hour of grace, the walk itself does not follow local time. A periodic task with `until` has no derived
-  interval, so it has no alert unless it declares `stoppedAfter`.
+  adds one hour of grace, the walk itself does not follow local time. A cron tag without `timezone` uses
+  `date_default_timezone_get()` at compile time for that check: Symfony passes `timezone ?? null` to
+  `RecurringMessage::cron()`, i.e. the PHP default at run time (a container compiled under another default than it
+  runs under gets the wrong grace). Periodic tags ignore the default timezone. A periodic task with `until` has no
+  derived interval, so it has no alert unless it declares `stoppedAfter`.
+- Periodic gap = largest of 12 consecutive `PeriodicalTrigger` steps from 2026-01-01 (`'1 month'` → 31d, not the
+  first Feb step of 28d).
+- Intervals are derived only for points of an assembled SLO whose `stoppedAfter()` is null
+  (`CollectSloDefinitionsPass` derives after `CatalogAssembler::assemble()`, then rebuilds `CatalogContents` with
+  `CatalogExtras::withScheduledTaskIntervals()`); unmonitored tasks get neither an interval nor a log line.
+- Hashed cron context = `TaskMessageContext::of()`: `RunCommandMessage` input / `ServiceCallMessage` string, wrapped in
+  `RedispatchMessage` when the tag has `transports` — `RecurringMessage::cron()` unwraps only `Envelope`, so the
+  redispatch wrapper's string (`<message> via <transports>`) is what Symfony hashes. Pinned by
+  `HashedCronContextTest` against the triggers `AddScheduleMessengerPass` compiled.
+- `slo:validate`: a declared stoppedAfter below 2 × scrape interval is an error, a derived one only a warning (the app
+  cannot fix its schedule for the bundle; the message says `declare stoppedAfter`).
+- A scrape outage longer than Prometheus staleness (5m) empties `max(<gauge>)`: the `stale` rule resolves and the
+  `never_started` rule restarts its full `for: W`, so detection can take up to ~2W across a long outage. No PromQL
+  fix (documented in the README).
 - Cron gap walk: plain weekday patterns walk 1462 days; patterns with `#`/`L` in day-of-week, or day-of-week together
-  with day-of-month/month restrictions, and `W` walk 10227 days (28 years, the weekday calendar period). Each such task
-  costs compile time; a gap above 320 days stops the walk with no interval.
-- `scheduled_task_intervals` in the dump is keyed by point id and the dump escapes `%` in values only, so a `%` in a
-  scheduled service id now fails compilation (`LogicException`, "The compiled SLO catalog cannot hold the key").
+  with day-of-month/month restrictions, and `W` walk 10227 days (28 years, the weekday calendar period); both walk 366
+  extra days so the gap across the cycle end is measured, and a run-free tail above 320 days also gives no interval.
+  Each such task costs compile time; a gap above 320 days stops the walk with no interval.
+- `scheduled_task_intervals` in the dump is keyed by point id and the dump escapes `%` in values only:
+  `ScheduledTaskReader::derivedIntervals()` skips a point id with `%` (compile-log line). An SLO on such a point fails
+  compilation anyway through the point index (`LogicException`, "The compiled SLO catalog cannot hold the key"), as in
+  1.5.
 - `CatalogDump::FORMAT` 5 (1.6): `stopped_after_minutes` per SLO, `scheduled_task_intervals` in the extras; clear the cache.

@@ -301,7 +301,8 @@ good/bad, правила Prometheus, дашборды Grafana) поверх `met
   `time() - max(<gauge>{<base>,task="<id>"}) > <W сек>` (без `for`) и `neverStarted` = `absent(<gauge>{…})` с `for: <W>`
   (новая задача не алертит раньше W; `RuleShape` получил `for?`), gauge
   `symfony_slo_scheduled_task_last_started_timestamp_seconds`; метки `application, reason (stale|never_started), severity, slo, task` (без `objective`; `reason` не в Alertmanager `group_by`).
-  `RuleGroupsBuilder` отдаёт их с первой целью SLO (ключ `NOT_RUNNING` в `GROUPS`); задачи SLO, которого нет среди целей, не выводятся.
+  `RuleGroupsBuilder::alertRules` группирует правила задач по имени SLO заранее и передаёт их в `document()` (ключ
+  `NOT_RUNNING` в `GROUPS`), не через замыкание цели; задачи SLO, которого нет среди целей, не выводятся.
 
 ## Спецификации Sloth (Task 14)
 

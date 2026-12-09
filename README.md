@@ -435,25 +435,28 @@ Commit the directory, run `slo:generate --check` in CI ("rules are stale" fails 
   - `reason="never_started"`: `absent(<gauge>)` with `for: <interval>`, so a new task does not alert right after a
     deploy before its interval has passed. Prometheus restores the `for` state across restarts shorter than
     `--rules.alert.for-outage-tolerance` (1h by default); after a longer outage the alert waits the interval again.
-  - The interval of a Scheduler task is derived from its schedule, at compile time, in UTC:
+  - The interval of a Scheduler task is derived from its schedule, at compile time, in UTC, for the points of an SLO
+    that does not declare `stoppedAfter` (tasks without an SLO are not looked at):
     - the longest gap between two runs, plus the `jitter`, plus a grace of a quarter of the gap (at least 5 minutes),
-      plus one hour when the task's timezone has DST transitions; rounded up to a whole minute;
+      plus one hour when the task's timezone has DST transitions (a cron task without `timezone` runs in the PHP
+      default timezone at compile time, as Scheduler runs it); rounded up to a whole minute;
     - daily at 03:00 gives 24h + 6h = 30h; every 5 minutes gives 10m; every minute gives 6m; weekdays at 09:00 gives
       72h (Friday to Monday) + 18h = 90h; daily at 03:00 in `Europe/Berlin` gives 31h;
     - several schedules of one task (repeated attributes, a class and a method) take the smallest interval of the
       schedules that have one, never the interval of their union, so the alert cannot fire early;
-    - a periodic task with `until` has no derived interval (it is meant to stop);
+    - a periodic task with `until` has no derived interval (it is meant to stop); a calendar frequency (`1 month`)
+      takes its longest step over a year (31 days);
     - cron tasks need `dragonmantank/cron-expression` (a suggested dependency; Scheduler needs it for cron tasks as
       well). Hashed expressions (`#daily`) resolve as `RecurringMessage::cron()` resolves them. Plain weekday patterns
       (`0 9 * * 1-5`) are walked over four years at compile time; other day-of-week patterns (`#`, `L`, a day of month
-      with a weekday) and `W` over 28 years, which costs compile time (measure it with many such tasks); a gap above
-      320 days gives no interval;
+      with a weekday) and `W` over 28 years, each plus one more year so the gap across the cycle end is measured,
+      which costs compile time (measure it with many such tasks); a gap above 320 days gives no interval;
     - a schedule the bundle cannot read (unparsable expression, no gap) gets no interval and a line in the container
-      compilation log; `slo:list` shows `none (declare stoppedAfter)`.
+      compilation log; `slo:list` shows `none (declare stoppedAfter)`. So does a task whose point id contains `%`.
   - `#[Slo(stoppedAfter: '36h')]` declares the interval (`<int>m`, `<int>h` or `<int>d`, 1 minute to 400 days) and wins
     over the derived one; `stoppedAfter: false` turns the alert off for the SLO. It is accepted on scheduled-task SLOs
-    only, is not part of the `revision`, and `slo:validate` rejects an interval below twice
-    `generation.prometheus.scrape_interval_seconds`.
+    only and is not part of the `revision`. `slo:validate` rejects a declared interval below twice
+    `generation.prometheus.scrape_interval_seconds` and warns about a derived one (declare `stoppedAfter` then).
   - A console command started by cron, a CronJob or CI has no Scheduler schedule: it gets the alert only when its
     `#[Slo]` declares `stoppedAfter`.
   - `slo:list` shows the value and its source (`declared`, `derived`, `off`, `none`); the Scheduled Tasks dashboard
@@ -462,6 +465,10 @@ Commit the directory, run `slo:generate --check` in CI ("rules are stale" fails 
     the ticket alerts of the generated Alertmanager file.
   - With several instances on per-instance storage the rules take `max` over them; the gauge is written at every
     run start, so replays from a failure transport and runs nested in another command do not refresh it.
+  - A scrape outage longer than the Prometheus staleness (5 minutes) empties `max(<gauge>)`: the `stale` rule
+    resolves and the `never_started` rule waits its full `for` again, so across a long outage detection can take up
+    to about twice the interval.
+  - A task in several SLOs shows the smallest interval in the dashboard table: that alert fires first.
 - Alerts are multi-window multi-burn-rate (Google SRE workbook) named `SloErrorBudgetBurn`: page - 2 % of the budget
   in 1h (long) / 5m (short) and 5 % in 6h / 30m; ticket - 10 % in 3d / 6h. The factors scale with the window
   (`share * window / long window`: 14.4, 6 and 1 for 30d). A pair whose long window exceeds the SLO window is
@@ -527,7 +534,7 @@ few public methods of the types below that carry `@internal` (helpers of discove
 | Operations | `Application\Port\OperationMonitorInterface`, `Application\Port\OperationHandleInterface`, `Application\Port\ExpectedFailureClassifierInterface` |
 | Bridges | `Application\Discovery\PointTag`, `Application\Port\EventRecorderInterface` (a public service, inject it), `Application\Evaluation\RecordEvent\Input` |
 | Catalog | `Domain\Repository\SloCatalogInterface`, `Domain\Entity\SloDefinition` |
-| Value objects | `Domain\ValueObject\SloName`, `PointId`, `Objective`, `Target`, `LatencyThreshold`, `Window`, `Classification`, `StatusSet`, `Observation`, `Deadline` |
+| Value objects | `Domain\ValueObject\SloName`, `PointId`, `Objective`, `Target`, `LatencyThreshold`, `Window`, `Classification`, `StatusSet`, `Observation`, `Deadline`, `StoppedAfter` |
 | Enums | `Domain\Enum\PointType`, `ObjectiveKind`, `StrategyPreference`, `DeliveryStatus`, `Outcome` |
 | Console | the commands `slo:list`, `slo:validate`, `slo:coverage`, `slo:generate`, their options, exit codes and the JSON of `slo:coverage` |
 | Configuration | the `msstc4symfony_slo` configuration keys, the metrics `symfony_slo_events_total`, `symfony_slo_scheduled_task_started_total`, `symfony_slo_scheduled_task_finished_total` and `symfony_slo_scheduled_task_duration_seconds` with their labels, the generated recording rule and alert names |
@@ -560,8 +567,7 @@ few public methods of the types below that carry `@internal` (helpers of discove
   - Every Scheduler task with an SLO and a derivable schedule, and every task declaring `stoppedAfter`, gets the alert
     after `slo:generate`: regenerate the rules, the dashboards and the Alertmanager file (`slo:generate --check`
     reports drift). Add `stoppedAfter: false` where the alert is unwanted.
-  - The compiled catalog format is 5: clear the cache on upgrade. A `%` in the id of a scheduled service now fails
-    the container compilation.
+  - The compiled catalog format is 5: clear the cache on upgrade.
   - `RuleFileBuilderInterface::alertRules()` gained an optional parameter; implement it if you replace the builder.
 - metrics-bundle 2.3.0 is the minimum; with an older metrics-bundle the container does not compile.
 - A change of event semantics (threshold, classification, point type) changes the `revision`; the SLI of the new
