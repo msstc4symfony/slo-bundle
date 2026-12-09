@@ -9,7 +9,8 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 
 /**
  * Point ids of Symfony Scheduler tasks, shared by discovery and the worker listener so both name a run the same way:
- * a service task is `<service id>::<method>` (as in ServiceCallMessage), a command task `command:<command name>`.
+ * a service task is `<service id>::<method>` (as in ServiceCallMessage), a command task `command:<command name>`, a message
+ * marked #[ScheduledTask] `message:<FQCN>`.
  *
  * @internal
  */
@@ -20,6 +21,8 @@ final class ScheduledTaskPoint
     public const DEFAULT_METHOD = '__invoke';
 
     public const COMMAND_PREFIX = 'command:';
+
+    public const MESSAGE_PREFIX = 'message:';
 
     /**
      * @param non-empty-string $serviceId
@@ -36,5 +39,13 @@ final class ScheduledTaskPoint
     public static function forCommand(string $name): PointId
     {
         return PointId::of(PointType::ScheduledTask, self::COMMAND_PREFIX . $name);
+    }
+
+    /**
+     * @param class-string $class
+     */
+    public static function forMessage(string $class): PointId
+    {
+        return PointId::of(PointType::ScheduledTask, self::MESSAGE_PREFIX . $class);
     }
 }

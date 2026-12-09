@@ -16,10 +16,12 @@ final readonly class ReadResult
     /**
      * @param list<TItem> $items
      * @param list<non-empty-string> $warnings
+     * @param list<class-string> $messageTasks message classes marked #[ScheduledTask] (HandlerReader only), sorted
      */
     public function __construct(
         public array $items,
         public array $warnings,
+        public array $messageTasks = [],
     ) {
     }
 }

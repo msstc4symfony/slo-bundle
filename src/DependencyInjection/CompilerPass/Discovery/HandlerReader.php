@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery;
 
+use Msstc4Symfony\SloBundle\Application\Attribute\ScheduledTask;
 use Msstc4Symfony\SloBundle\Application\Discovery\DiscoveryErrors;
 use Msstc4Symfony\SloBundle\Application\Discovery\HandlerInfo;
+use Msstc4Symfony\SloBundle\Application\Discovery\ScheduledTaskPoint;
 use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use ReflectionClass;
@@ -16,6 +18,8 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 
 /**
  * A handler's #[Slo] means an SLO on the envelope of the handled message (spec 4.4), so the point is the message.
+ * A message marked #[ScheduledTask] is a scheduled_task point instead: it yields no HandlerInfo and skips the
+ * messenger-only checks (short class names), the one-handler rule still applies.
  *
  * @internal
  */
@@ -39,6 +43,8 @@ final readonly class HandlerReader
         $found = [];
         /** @var array<non-empty-string, array<non-empty-string, bool>> $byMessage message => handler "Class::method" => declares #[Slo] */
         $byMessage = [];
+        /** @var array<non-empty-string, class-string> $tasks */
+        $tasks = [];
         foreach ($container->findTaggedServiceIds(self::TAG) as $id => $tags) {
             $class = ServiceClass::reflect($container, $id);
             if (!$class instanceof ReflectionClass) {
@@ -59,10 +65,16 @@ final readonly class HandlerReader
                     if (isset($byMessage[$message][$handlerKey])) {
                         continue;
                     }
-                    $point = PointId::of(PointType::MessengerMessage, $message);
+                    $task = $this->markedTask($message);
+                    $point = $task !== null ? ScheduledTaskPoint::forMessage($task) : PointId::of(PointType::MessengerMessage, $message);
                     $onMethod = $this->attributes->apply($point, $reflection);
                     $onClass = $this->attributes->apply($point, $class);
                     $byMessage[$message][$handlerKey] = $onMethod || $onClass;
+                    if ($task !== null) {
+                        $tasks[$message] = $task;
+
+                        continue;
+                    }
                     if ($onMethod || $onClass) {
                         $this->checkConcrete($message, $handlerKey);
                     }
@@ -73,8 +85,10 @@ final readonly class HandlerReader
         $handlers = $this->classify($found, MessengerRouting::fromContainer($container, $failureTransports, array_keys($byMessage)));
         usort($handlers, static fn (HandlerInfo $a, HandlerInfo $b): int => [$a->handlerClass, $a->messageClass] <=> [$b->handlerClass, $b->messageClass]);
         ksort($byMessage, SORT_STRING);
+        $messageTasks = array_values(array_filter($tasks, $this->checkConcreteTask(...)));
+        sort($messageTasks, SORT_STRING);
 
-        return new ReadResult($handlers, $this->check($byMessage));
+        return new ReadResult($handlers, $this->check($byMessage, $tasks), $messageTasks);
     }
 
     /**
@@ -94,21 +108,25 @@ final readonly class HandlerReader
 
     /**
      * @param array<non-empty-string, array<non-empty-string, bool>> $byMessage
+     * @param array<non-empty-string, class-string> $tasks
      *
      * @return list<non-empty-string> warnings
      */
-    private function check(array $byMessage): array
+    private function check(array $byMessage, array $tasks): array
     {
         $warnings = [];
         /** @var array<string, array<non-empty-string, bool>> $shortNames short name => message => declares #[Slo] */
         $shortNames = [];
         foreach ($byMessage as $message => $handlers) {
             $sloHandlers = array_keys(array_filter($handlers));
-            $shortNames[$this->shortName($message)][$message] = $sloHandlers !== [];
+            $task = $tasks[$message] ?? null;
+            if ($task === null) {
+                $shortNames[$this->shortName($message)][$message] = $sloHandlers !== [];
+            }
             if ($sloHandlers === []) {
                 continue;
             }
-            $point = PointType::MessengerMessage->value . ':' . $message;
+            $point = ($task !== null ? ScheduledTaskPoint::forMessage($task) : PointId::of(PointType::MessengerMessage, $message))->toString();
             if (\count($sloHandlers) > 1) {
                 $this->errors->add(\sprintf('%s: #[Slo] is declared on %d handlers (%s); declare it on one handler, it measures the whole envelope.', $point, \count($sloHandlers), implode(', ', $sloHandlers)));
             } elseif (\count($handlers) > 1) {
@@ -141,18 +159,53 @@ final readonly class HandlerReader
      */
     private function checkConcrete(string $message, string $handlerKey): void
     {
-        if (!class_exists($message) && !interface_exists($message)) {
-            return;
-        }
-        $reflection = new ReflectionClass($message);
-        $kind = match (true) {
-            $reflection->isInterface() => 'an interface',
-            $reflection->isAbstract() => 'an abstract class',
-            default => null,
-        };
+        $kind = class_exists($message) || interface_exists($message) ? $this->abstractKind(new ReflectionClass($message)) : null;
         if ($kind !== null) {
             $this->errors->add(\sprintf('%s: #[Slo] on %s handles %s; SLO events are matched by the concrete message class, declare the SLO on a handler of each concrete message instead.', PointType::MessengerMessage->value . ':' . $message, $handlerKey, $kind));
         }
+    }
+
+    /**
+     * @param class-string $task
+     *
+     * @return bool whether the marked class is concrete
+     */
+    private function checkConcreteTask(string $task): bool
+    {
+        $kind = $this->abstractKind(new ReflectionClass($task));
+        if ($kind !== null) {
+            $this->errors->add(\sprintf('%s: #[ScheduledTask] on %s; runs are matched by the concrete message class, mark each concrete message instead.', ScheduledTaskPoint::forMessage($task)->toString(), $kind));
+        }
+
+        return $kind === null;
+    }
+
+    /**
+     * @param ReflectionClass<object> $class
+     *
+     * @return 'an interface'|'an abstract class'|null
+     */
+    private function abstractKind(ReflectionClass $class): ?string
+    {
+        return match (true) {
+            $class->isInterface() => 'an interface',
+            $class->isAbstract() => 'an abstract class',
+            default => null,
+        };
+    }
+
+    /**
+     * @param non-empty-string $message
+     *
+     * @return class-string|null the message class when it is marked #[ScheduledTask]
+     */
+    private function markedTask(string $message): ?string
+    {
+        if (!class_exists($message) && !interface_exists($message)) {
+            return null;
+        }
+
+        return (new ReflectionClass($message))->getAttributes(ScheduledTask::class) !== [] ? $message : null;
     }
 
     /**

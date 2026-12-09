@@ -9,6 +9,7 @@ use Msstc4Symfony\SloBundle\Application\Discovery\CatalogAssembler;
 use Msstc4Symfony\SloBundle\Application\Discovery\CatalogContents;
 use Msstc4Symfony\SloBundle\Application\Discovery\CatalogExtras;
 use Msstc4Symfony\SloBundle\Application\Discovery\DiscoveryErrors;
+use Msstc4Symfony\SloBundle\Application\Discovery\ScheduledTaskPoint;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\AttributeReader;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\ConsoleCommandReader;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\ControllerReader;
@@ -24,6 +25,7 @@ use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CatalogDump;
 use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
 use Msstc4Symfony\SloBundle\Infrastructure\MetricsBundle\MetricsBundleSeriesCatalog;
 use Msstc4Symfony\SloBundle\Infrastructure\RouteIndex\RouteIndexFile;
+use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskMessage;
 use Override;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
@@ -65,7 +67,7 @@ final class CollectSloDefinitionsPass implements CompilerPassInterface
         $consoleCommands = (new ConsoleCommandReader($attributes, $errors))->read($container);
         $scheduledPoints = array_map(
             static fn (PointId $point): string => $point->id,
-            [...$scheduledTasks->items, ...$consoleCommands->items],
+            [...$scheduledTasks->items, ...$consoleCommands->items, ...array_map(ScheduledTaskPoint::forMessage(...), $handlers->messageTasks)],
         );
         sort($scheduledPoints, SORT_STRING);
 
@@ -96,6 +98,9 @@ final class CollectSloDefinitionsPass implements CompilerPassInterface
         // @internal and aliased to MetricsBundleSeriesCatalog (pinned by CollectSloDefinitionsPassTest).
         $dump = self::escape(CatalogDump::toArray($contents, new MetricsBundleSeriesCatalog()));
         $container->getDefinition(CompiledSloCatalog::class)->setArgument('$catalog', $dump);
+        if ($container->hasDefinition(ScheduledTaskMessage::class)) {
+            $container->getDefinition(ScheduledTaskMessage::class)->setArgument('$messageClasses', $handlers->messageTasks);
+        }
         if ($container->hasDefinition(RouteIndexFile::class)) {
             $container->getDefinition(RouteIndexFile::class)->setArgument('$fingerprint', $this->fingerprint($dump));
         }
