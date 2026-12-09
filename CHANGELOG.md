@@ -20,7 +20,8 @@
 ### Changed
 
 - Scheduled-task measurement works with Messenger alone, without `symfony/scheduler`: the run middlewares are
-  registered whenever Messenger is installed (one `isset` and two `instanceof` checks per dispatch).
+  registered whenever Messenger is installed (both run on every dispatch of every bus; per message each does a stamp
+  check, one `isset` and two `instanceof`, the run middleware a few `WeakMap` lookups).
 - Switching an existing Messenger SLO to a task changes its point id and objectives (a `deadline` or a latency
   objective is required): regenerate the rules.
 

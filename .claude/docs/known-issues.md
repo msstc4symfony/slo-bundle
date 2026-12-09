@@ -291,7 +291,7 @@
 - **Порядок coverage** — `strcmp` по точке внутри вида: `<=>` массивов сравнивал числовые имена маршрутов как числа и был нетранзитивен
   (R3-008). Строка вида ниже порога печатает точную дробь `BELOW (m of e eligible points have an SLO)`; JSON и дашборд не менялись (R3-009).
 - **`GenerationConfig`**: `application = ''` (env-плейсхолдер) = не настроено → `InvalidGenerationSettings::missingApplication()` (R3-017). Резолвленные `application`/`components` проверяются в `GenerationConfig::selector()` тем же `LABEL_VALUE` (константа живёт в `GenerationConfig`, дерево конфигурации её переиспользует): env-значение вне шаблона даёт `InvalidGenerationSettings` → `slo:generate` завершается с понятным сообщением, а не трейсом (R4-001).
-- **Discovery-ридеры** (`HandlerReader`, `TaggedPointReader`) возвращают `Discovery\ReadResult<T>` (`items` + `warnings`); повторный идентичный тег с невалидным `metric_label` даёт ошибку компиляции один раз (R4-004/005).
+- **Discovery-ридеры** возвращают `Discovery\ReadResult<T>` (`items` + `warnings`), `HandlerReader` — `HandlerReadResult` (ещё `messageTasks`, 1.7); повторный идентичный тег с невалидным `metric_label` даёт ошибку компиляции один раз (R4-004/005).
 - **`SortedKeys`** отвергает map с ключами ровно 0..n-1 не по порядку при любом размере (раньше только n ≤ 10, R3-021); разреженные
   int-ключи остаются map.
 - **Связка series catalog** — `CollectSloDefinitionsPass` строит индекс меток `new MetricsBundleSeriesCatalog()`; что runtime-алиас тот же,
@@ -615,3 +615,17 @@
 - `#[ScheduledTask]` (1.7) public-facing notes live in README "Hand-built schedules"; switching an existing messenger SLO to a
   task changes its point id/objectives (deadline required), so `slo:generate --check` drifts. `RunCommandMessage` in a hand-built
   schedule is already the 1.5 `command:<name>` point; `ServiceCallMessage` of a service without `scheduler.task` tag is not measured.
+- A marked message dispatched on a bus that has no handler for it while `allow_no_handlers: true` (multi-bus app, wrong
+  bus) still counts as a successful run: `ScheduledTaskRunMiddleware` does not look for a `HandledStamp`, so
+  `last_started` moves and `SloScheduledTaskNotRunning` stays silent. Accepted in 1.7 (documented in README), no code change.
+- `ScheduledTaskPoint::isMessage()` is the only test for a message task (type `scheduled_task`, prefix `message:`, no
+  `::`): a tagged point `message:send` or a service task of service id `message:x` (`message:x::__invoke`) is none.
+  The Scheduler transport prefix `scheduler_` is `ScheduledTaskPoint::SCHEDULER_TRANSPORT_PREFIX` (a plain string, no
+  Scheduler dependency in Application).
+- `HandlerReader::markedTask()` reflects through `ContainerBuilder::getReflectionClass()`, so a marked class outside the
+  service resource dirs is a container resource (adding/removing the mark rebuilds a debug container) — except classes
+  under `vendor/`, which Symfony never tracks. It returns `getName()`, the name runtime sees as `$message::class`.
+- `MessageTaskRunTestKernel` aliases `ProcessEnvironmentInterface` to `FakeProcessEnvironment` (cli, no terminal), so the
+  console listener is live there: `testRunCommandMessageHandledInlineIsOneRun` pins the RunCommandMessage de-duplication
+  (Messenger + Console only, runs in every profile with Messenger). The failing handler mode is the kernel service
+  `FailureSwitch`, not a static flag.

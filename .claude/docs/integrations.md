@@ -107,7 +107,7 @@
   (от тегов handler'ов: непомеченное ничем не обрабатываемое сообщение не ищется). Для помеченного нет `HandlerInfo` (ни coverage
   по handler'у, ни проверки коротких имён), правило «#[Slo] на одном handler'е» остаётся; abstract/interface с атрибутом —
   ошибка компиляции даже без `#[Slo]`. Все помеченные (в т.ч. без SLO и `#[IgnoreMonitoring]`) попадают в `scheduledTasks` и в
-  `ReadResult::$messageTasks`; проход кладёт этот список в аргумент `$messageClasses` сервиса `ScheduledTaskMessage`, если он
+  `HandlerReadResult::$messageTasks`; проход кладёт этот список в аргумент `$messageClasses` сервиса `ScheduledTaskMessage`, если он
   зарегистрирован. SLO на такой точке подчиняются правилам scheduled_task: нужен `deadline` или latency.
 
 ## Запуски задач Scheduler в воркере (1.2, Task 4)

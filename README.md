@@ -75,6 +75,7 @@ The attribute is repeatable: different names are independent SLOs on the same po
 
 ```php
 use Msstc4Symfony\SloBundle\Application\Attribute\Availability;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Msstc4Symfony\SloBundle\Application\Attribute\IgnoreMonitoring;
 use Msstc4Symfony\SloBundle\Application\Attribute\Latency;
 use Msstc4Symfony\SloBundle\Application\Attribute\Slo;
@@ -139,7 +140,8 @@ Events come from the metrics-bundle measurement observers, with the duration met
   messages it does not handle or a `TransportNamesStamp` (the transport looks receive-only, so the app's unrouted
   handlers look worker-consumed). For both, bind the handler with `#[AsMessageHandler(fromTransport: '<transport>')]`
   or add an explicit `routing` entry. A message of a hand-built schedule is measured as a scheduled task once it
-  is marked, see [Hand-built schedules](#hand-built-schedules-scheduledtask). Tasks declared with `#[AsCronTask]` / `#[AsPeriodicTask]`
+  is marked, see [Hand-built schedules](#hand-built-schedules-scheduledtask); an unmarked one stays a Messenger
+  message, so bind its handler with `#[AsMessageHandler(fromTransport: 'scheduler_<name>')]` to have it measured. Tasks declared with `#[AsCronTask]` / `#[AsPeriodicTask]`
   are supported directly, see the next bullet. `#[Slo]` on a handler is an SLO on the envelope of its
   message; a message with several handlers gets a validation warning. The handler must take a concrete message class:
   events are matched by the dispatched message's class, so `#[Slo]` on a handler of an interface or abstract class is a
@@ -225,10 +227,12 @@ final class SyncPricesHandler
   `fromTransport: 'scheduler_<name>'` whose SLO message is not marked.
 - Every handling of a marked message is a run, a manual dispatch included. A replay from a failure transport is not.
   The match is on the exact class: subclasses are no runs. An interface or abstract class carrying the attribute is a
-  compilation error.
+  compilation error. A marked message dispatched on a bus with no handler for it and `allow_no_handlers: true` still
+  counts as a successful run.
 - A marked message with neither `#[Slo]` nor `#[IgnoreMonitoring]` is uncovered in `slo:coverage`, like a command task.
 - Works with Messenger alone (no `symfony/scheduler`). The run middlewares are now registered whenever Messenger is
-  installed: one `isset` and two `instanceof` checks per dispatch.
+  installed: both run on every dispatch of every bus. Per message each does a stamp check, one `isset` and two
+  `instanceof`; the run middleware adds a few `WeakMap` lookups. All constant-time.
 - `RunCommandMessage` in a hand-built schedule already measures the console point `command:<name>`; a
   `ServiceCallMessage` of a service without a `scheduler.task` tag is not measured.
 
