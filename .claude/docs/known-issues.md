@@ -571,6 +571,11 @@
   pass are swallowed there (the real pass emits them anyway). `RecurringMessage::cron()` unwraps only `Envelope`
   (8.1; 7.4.0 unwraps nothing), so the redispatch wrapper's string (`<message> via <transports>`) is what Symfony
   hashes. Pinned by `HashedCronContextTest` against the triggers `AddScheduleMessengerPass` compiled.
+  `of()` returns `''` without running the pass unless the tag is a cron whose expression contains `#` (`str_contains`,
+  as 7.4.0 does); null when `arguments` contain `%env(` or the resolved string holds the bag's env-placeholder prefix
+  (`env_<hash>_X_<hash>` is not the run-time value). Symfony 8.2 wraps the message in an `Envelope` when the tag has
+  `stamps`; stamp definitions use named `'$key'` arguments, so `instantiate()` strips the `$`, and the Envelope is
+  unwrapped as `RecurringMessage::cron()` does.
 - 1.6.0 re-implemented the pass and broke the CI lowest-deps cell (scheduler 7.4.0): the pass differs per release.
   7.4.0 builds `"$name {$tag['arguments']}"` (array arguments → `"app:x Array"` + a warning), names the command
   from `#[AsCommand]`/`getDefaultName()` only; later 7.4.x uses `ArrayInput` for arrays, the tag's `command` attribute,

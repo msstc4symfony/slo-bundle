@@ -10,6 +10,9 @@
   now built by the installed `AddScheduleMessengerPass` of symfony/scheduler, not re-implemented. Symfony 7.4.0 turns
   array `arguments` of a command task into `Array` and resolves command names differently than later 7.4.x and 8.x
   releases, so the derived schedule could differ from the one that runs.
+  - `%param%` placeholders in the task `arguments` are resolved (and `%%` unescaped) for that string, as at run time.
+  - When the message cannot be built (symfony/scheduler rejects the tag, or the `arguments` read an env var whose value
+    is only known at run time), a hashed task gets no derived interval and a compile-log line instead of a guessed hash.
 - Tests that derive an interval skip themselves when symfony/scheduler is not installed.
 
 ## [1.6.0] - 2026-12-09

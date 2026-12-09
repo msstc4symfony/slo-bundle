@@ -10,7 +10,12 @@ use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\MidnightCommand;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresMethod;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Messenger\RunCommandMessage;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Message\RedispatchMessage;
 use Symfony\Component\Scheduler\DependencyInjection\AddScheduleMessengerPass;
 
@@ -60,9 +65,78 @@ final class TaskMessageContextTest extends TestCase
         self::assertSame('app:midnight --mode=full --rate=50%', TaskMessageContext::of($container, 'app.midnight', self::CRON + ['arguments' => '--mode=%app.mode% --rate=50%%']));
     }
 
+    public function testArrayArgumentsGiveTheInputSymfonyBuildsForThem(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register('app.midnight', MidnightCommand::class)->addTag('console.command');
+        $context = TaskMessageContext::of($container, 'app.midnight', self::CRON + ['arguments' => ['--full' => true]]);
+
+        // Symfony 7.4.0 casts the array to "Array"; later releases build an ArrayInput.
+        self::assertContains($context, ['app:midnight Array', (string) new ArrayInput(['command' => 'app:midnight', '--full' => true])]);
+    }
+
+    /**
+     * @return iterable<string, array{string|array<string, string>}>
+     */
+    public static function envArguments(): iterable
+    {
+        yield 'string' => ['--token=%env(TOKEN)%'];
+        yield 'array' => [['--token' => '%env(TOKEN)%']];
+        yield 'parameter reading an env var' => ['--token=%app.token%'];
+    }
+
+    /**
+     * @param string|array<string, string> $arguments
+     */
+    #[DataProvider('envArguments')]
+    public function testArgumentsReadingAnEnvVarHaveNoContext(string|array $arguments): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('app.token', '%env(TOKEN)%');
+        $container->register('app.midnight', MidnightCommand::class)->addTag('console.command');
+
+        self::assertNull(TaskMessageContext::of($container, 'app.midnight', self::CRON + ['arguments' => $arguments]));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, int|string>}>
+     */
+    public static function unhashedTags(): iterable
+    {
+        yield 'periodic' => [['trigger' => 'every', 'frequency' => 60]];
+        yield 'plain cron' => [['trigger' => 'cron', 'expression' => '0 3 * * *']];
+    }
+
+    /**
+     * @param array<string, int|string> $tag
+     */
+    #[DataProvider('unhashedTags')]
+    public function testATagThatHashesNothingNeedsNoMessage(array $tag): void
+    {
+        // An unknown service would give null if the pass ran.
+        self::assertSame('', TaskMessageContext::of(new ContainerBuilder(), 'app.missing', $tag));
+    }
+
+    public function testNamedDefinitionArgumentsAreInstantiated(): void
+    {
+        $definition = new Definition(Envelope::class, [
+            '$message' => new Definition(RunCommandMessage::class, ['$input' => 'app:midnight']),
+            '$stamps' => [],
+        ]);
+        $envelope = (new ReflectionMethod(TaskMessageContext::class, 'instantiate'))->invoke(null, new ContainerBuilder(), $definition);
+
+        self::assertInstanceOf(Envelope::class, $envelope);
+        $message = $envelope->getMessage();
+        self::assertInstanceOf(RunCommandMessage::class, $message);
+        self::assertSame('app:midnight', $message->input);
+    }
+
     public function testATagSymfonyRejectsHasNoContext(): void
     {
-        self::assertNull($this->context(['expression' => '#midnight']));
+        $container = new ContainerBuilder();
+        $container->register('app.missing', 'App\\MissingCommand')->addTag('console.command');
+
+        self::assertNull(TaskMessageContext::of($container, 'app.missing', self::CRON));
     }
 
     public function testAnUnknownServiceHasNoContext(): void

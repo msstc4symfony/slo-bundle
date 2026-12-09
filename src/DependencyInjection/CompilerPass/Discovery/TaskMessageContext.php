@@ -7,6 +7,8 @@ namespace Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery;
 use Stringable;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\ParameterBag\EnvPlaceholderParameterBag;
+use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Scheduler\DependencyInjection\AddScheduleMessengerPass;
 use Throwable;
 
@@ -28,13 +30,17 @@ final class TaskMessageContext
     }
 
     /**
-     * Never throws: null when symfony/scheduler is absent or its pass rejects the tag.
+     * Never throws. '' when the tag is no hashed cron (nothing hashes with it); null when symfony/scheduler is absent, its
+     * pass rejects the tag or the arguments read an env var (its value is only known at run time).
      *
      * @param array<array-key, mixed> $tag
      */
     public static function of(ContainerBuilder $container, string $serviceId, array $tag): ?string
     {
-        if (!class_exists(AddScheduleMessengerPass::class) || !$container->hasDefinition($serviceId)) {
+        if (!self::isHashedCron($tag)) {
+            return '';
+        }
+        if (!class_exists(AddScheduleMessengerPass::class) || !$container->hasDefinition($serviceId) || self::readsEnv($tag['arguments'] ?? null)) {
             return null;
         }
 
@@ -50,9 +56,16 @@ final class TaskMessageContext
 
             $call = $scratch->getDefinition('scheduler.provider.' . self::SCHEDULE)->getMethodCalls()[0] ?? null;
             $task = \is_array($call) && \is_array($call[1] ?? null) ? $call[1][0] ?? null : null;
-            $message = $task instanceof Definition ? self::instantiate($scratch, $task->getArgument('$message')) : null;
+            $message = $task instanceof Definition ? self::argument($scratch, $task->getArgument('$message')) : null;
+            // RecurringMessage::cron() hashes the message inside an Envelope (stamps, Symfony 8.2).
+            $message = $message instanceof Envelope ? $message->getMessage() : $message;
+            if (!$message instanceof Stringable) {
+                return null;
+            }
+            $context = (string) $message;
+            $bag = $container->getParameterBag();
 
-            return $message instanceof Stringable ? (string) $message : null;
+            return $bag instanceof EnvPlaceholderParameterBag && str_contains($context, $bag->getEnvPlaceholderUniquePrefix()) ? null : $context;
         } catch (Throwable) {
             return null;
         } finally {
@@ -61,22 +74,59 @@ final class TaskMessageContext
     }
 
     /**
-     * The message definitions of the pass hold only constructor arguments, nested definitions and parameters.
+     * @param array<array-key, mixed> $tag
      */
-    private static function instantiate(ContainerBuilder $container, mixed $value): mixed
+    private static function isHashedCron(array $tag): bool
+    {
+        // Symfony 7.4.0 treats any "#" as hashed, 8.1 only one starting a field; "1#2" then hashes nothing either way.
+        return ($tag['trigger'] ?? null) === 'cron' && \is_string($tag['expression'] ?? null) && str_contains($tag['expression'], '#');
+    }
+
+    private static function readsEnv(mixed $arguments): bool
+    {
+        if (\is_string($arguments)) {
+            return str_contains($arguments, '%env(');
+        }
+
+        foreach (\is_array($arguments) ? $arguments : [] as $argument) {
+            if (self::readsEnv($argument)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The message definitions of the pass hold only constructor arguments (named "$name" for stamps), nested
+     * definitions and parameters. The value is mixed because Definition arguments are untyped.
+     *
+     * @return object|array<array-key, mixed>|bool|float|int|string|null
+     */
+    private static function argument(ContainerBuilder $container, mixed $value): object|array|bool|float|int|string|null
     {
         if ($value instanceof Definition) {
-            $class = $value->getClass();
-            if ($class === null || !class_exists($class)) {
-                return null;
-            }
-
-            return new $class(...array_map(static fn (mixed $argument): mixed => self::instantiate($container, $argument), $value->getArguments()));
+            return self::instantiate($container, $value);
         }
         if (\is_array($value)) {
-            return array_map(static fn (mixed $item): mixed => self::instantiate($container, $item), $value);
+            return array_map(static fn (mixed $item): object|array|bool|float|int|string|null => self::argument($container, $item), $value);
+        }
+        $resolved = $container->getParameterBag()->unescapeValue($container->getParameterBag()->resolveValue($value));
+
+        return \is_object($resolved) || \is_array($resolved) || \is_scalar($resolved) ? $resolved : null;
+    }
+
+    private static function instantiate(ContainerBuilder $container, Definition $definition): ?object
+    {
+        $class = $definition->getClass();
+        if ($class === null || !class_exists($class)) {
+            return null;
+        }
+        $arguments = [];
+        foreach ($definition->getArguments() as $key => $argument) {
+            $arguments[\is_string($key) ? ltrim($key, '$') : $key] = self::argument($container, $argument);
         }
 
-        return $container->getParameterBag()->unescapeValue($container->getParameterBag()->resolveValue($value));
+        return new $class(...$arguments);
     }
 }
