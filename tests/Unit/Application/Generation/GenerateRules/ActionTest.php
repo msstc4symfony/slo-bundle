@@ -223,6 +223,49 @@ final class ActionTest extends TestCase
         self::assertStringContainsString('recorded no events in 6h', $with);
     }
 
+    public function testOnlyTasksWithAResolvedStoppedAfterGetANotRunningAlert(): void
+    {
+        $catalog = CatalogFixture::build(
+            static function (CatalogAssembler $assembler): void {
+                $assembler->declare(PointId::of(PointType::ScheduledTask, 'command:app:declared'), new Slo('a.declared', [new Availability(99)], deadline: '10m', stoppedAfter: '90m'));
+                $assembler->declare(PointId::of(PointType::ScheduledTask, 'command:app:derived-b'), new Slo('b.derived', [new Availability(99)], deadline: '10m'));
+                $assembler->declare(PointId::of(PointType::ScheduledTask, 'command:app:derived-a'), new Slo('b.derived', [new Availability(99)], deadline: '10m'));
+                $assembler->declare(PointId::of(PointType::ScheduledTask, 'command:app:off'), new Slo('c.off', [new Availability(99)], deadline: '10m', stoppedAfter: false));
+                $assembler->declare(PointId::of(PointType::ScheduledTask, 'command:app:none'), new Slo('d.none', [new Availability(99)], deadline: '10m'));
+            },
+            new CatalogExtras(
+                scheduledTasks: ['command:app:declared', 'command:app:derived-a', 'command:app:derived-b', 'command:app:none', 'command:app:off'],
+                scheduledTaskIntervals: ['command:app:derived-a' => 1800, 'command:app:derived-b' => 1800, 'command:app:off' => 1800],
+            ),
+        );
+
+        $alerts = Yaml::parse($this->alerts(GenerationFixture::action($catalog)(GenerationFixture::input())));
+
+        self::assertIsArray($alerts);
+        self::assertIsArray($alerts['groups']);
+        $notRunning = [];
+        foreach ($alerts['groups'] as $group) {
+            self::assertIsArray($group);
+            self::assertIsString($group['name']);
+            self::assertIsArray($group['rules']);
+            foreach ($group['rules'] as $rule) {
+                self::assertIsArray($rule);
+                self::assertIsArray($rule['labels']);
+                if ($rule['alert'] === 'SloScheduledTaskNotRunning') {
+                    self::assertIsString($rule['expr']);
+                    self::assertIsString($rule['labels']['task']);
+                    preg_match('/\[(\w+)\]\)$/', $rule['expr'], $range);
+                    $notRunning[] = $group['name'] . ' ' . $rule['labels']['task'] . ' ' . ($range[1] ?? '');
+                }
+            }
+        }
+        self::assertSame([
+            'slo-a.declared-not-running command:app:declared 90m',
+            'slo-b.derived-not-running command:app:derived-a 30h',
+            'slo-b.derived-not-running command:app:derived-b 30h',
+        ], $notRunning);
+    }
+
     public function testDisabledFilesAreNotGeneratedButStayManaged(): void
     {
         $action = GenerationFixture::action(GenerationFixture::catalog());

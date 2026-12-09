@@ -68,7 +68,7 @@ final readonly class AlertmanagerFileBuilder implements AlertmanagerFileBuilderI
         return [
             'group_by' => self::ALERT_LABELS,
             'matchers' => [
-                \sprintf('alertname=~"%s|%s"', AlertNames::BURN, AlertNames::NO_EVENTS),
+                \sprintf('alertname=~"%s|%s|%s"', AlertNames::BURN, AlertNames::NO_EVENTS, AlertNames::NOT_RUNNING),
                 \sprintf('application="%s"', $selector->application),
             ],
             'routes' => [

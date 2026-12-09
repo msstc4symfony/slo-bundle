@@ -64,6 +64,16 @@ final class PromtoolTest extends TestCase
         $this->promtool($this->scratch, ['test', 'rules', 'scheduled-task-multi-point.test.yml']);
     }
 
+    public function testAScheduledTaskThatStopsStartingAlerts(): void
+    {
+        $output = GenerationFixture::action(GenerationFixture::dailyTaskCatalog())(GenerationFixture::input());
+        $this->dump($output->files->files);
+        (new Filesystem())->copy(self::FIXTURES . '/Promtool/not-running.test.yml', $this->scratch . '/not-running.test.yml');
+        chmod($this->scratch . '/not-running.test.yml', 0o644);
+
+        $this->promtool($this->scratch, ['test', 'rules', 'not-running.test.yml']);
+    }
+
     public function testSlothQueriesOfTasksAgreeWithTheRecordingRules(): void
     {
         $output = GenerationFixture::slothAction(GenerationFixture::catalog())(new SlothInput(new Selector('shop', ['worker', 'web'])));

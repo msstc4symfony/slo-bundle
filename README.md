@@ -604,7 +604,7 @@ inhibit_rules:
     target_matchers: ['alertname="SloErrorBudgetBurn"', 'severity="ticket"']
 routes:
   - group_by: [application, slo, objective]
-    matchers: ['alertname=~"SloErrorBudgetBurn|SloNoEvents"', 'application="showcase"']
+    matchers: ['alertname=~"SloErrorBudgetBurn|SloNoEvents|SloScheduledTaskNotRunning"', 'application="showcase"']
     routes:
       - { matchers: ['severity="page"'], receiver: slo-page }
       - { matchers: ['severity="ticket"'], receiver: slo-ticket }

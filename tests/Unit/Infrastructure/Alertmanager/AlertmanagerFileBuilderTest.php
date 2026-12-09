@@ -41,7 +41,7 @@ final class AlertmanagerFileBuilderTest extends TestCase
         $receivers = new AlertmanagerReceivers('ops', 'ops');
         $route = [
             'group_by' => ['application', 'slo', 'objective'],
-            'matchers' => ['alertname=~"SloErrorBudgetBurn|SloNoEvents"', 'application="shop"'],
+            'matchers' => ['alertname=~"SloErrorBudgetBurn|SloNoEvents|SloScheduledTaskNotRunning"', 'application="shop"'],
             'routes' => [
                 ['matchers' => ['severity="page"'], 'receiver' => 'ops'],
                 ['matchers' => ['severity="ticket"'], 'receiver' => 'ops'],

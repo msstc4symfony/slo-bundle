@@ -14,4 +14,6 @@ final readonly class AlertNames
     public const BURN = 'SloErrorBudgetBurn';
 
     public const NO_EVENTS = 'SloNoEvents';
+
+    public const NOT_RUNNING = 'SloScheduledTaskNotRunning';
 }

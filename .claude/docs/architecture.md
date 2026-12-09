@@ -295,6 +295,12 @@ good/bad, правила Prometheus, дашборды Grafana) поверх `met
   vector(0))` (`unfinishedRuns`) — каждый читаемый диапазон обязан быть записан (тест `testEveryIncreaseRecordReadIsRecordedForItsSlo`). Bad = `(bad or 0) + U`, total = `(total + U) or (U > 0)`; rate =
   increase / `PromQlRenderer::seconds(r)`. Sloth — `badIncrease`/`eventsIncrease` с прямой per-series формой над `{{.window}}`.
   Coverage/no-events задачи учитывают started-серию.
+- `SloScheduledTaskNotRunning` (1.6, ticket): отдельная группа алертов `slo-<name>-not-running` (1m) после групп SLO,
+  правило на каждую точку-задачу с разрешённым `StoppedAfter` (`GenerateRules\Action::stoppedTasks` → `StoppedAfterResolver`,
+  Off/None правил не дают; список `StoppedTaskAlert` отсортирован по SLO, затем по task). `PromQlBuilder::notRunning` =
+  `(time() - max(<gauge>{<base>,task="<id>"}) > <W сек>) or absent_over_time(<gauge>{…}[<W>])`, gauge
+  `symfony_slo_scheduled_task_last_started_timestamp_seconds`; метки `application, severity, slo, task` (без `objective`).
+  `RuleGroupsBuilder` отдаёт их с первой целью SLO (ключ `NOT_RUNNING` в `GROUPS`); задачи SLO, которого нет среди целей, не выводятся.
 
 ## Спецификации Sloth (Task 14)
 
@@ -320,9 +326,9 @@ good/bad, правила Prometheus, дашборды Grafana) поверх `met
 - `Generate\Action` проверяет получателей один раз (`GenerationConfig::alertmanagerReceivers()`) и передаёт VO в слайс; при
   `enabled: false` получателей нет (`null`), каталог остаётся управляемым — файлы прошлого включённого запуска удаляются, чужой
   `alertmanager/alertmanager.yml` не трогается. `Input(enabled: true, receivers: null)` — `InvalidArgumentException`.
-- Маршрут: `alertname=~"SloErrorBudgetBurn|SloNoEvents"` + `application="<app>"` (компоненты не участвуют — у алертов нет метки
+- Маршрут: `alertname=~"SloErrorBudgetBurn|SloNoEvents|SloScheduledTaskNotRunning"` + `application="<app>"` (компоненты не участвуют — у алертов нет метки
   компонента), `group_by: [application, slo, objective]`, дочерние `severity="page"`/`"ticket"`. Inhibit: page-burn гасит ticket-burn того же
-  `application,slo,objective`; `SloNoEvents` не гасится. Имена алертов — константы `Application\Generation\AlertNames::BURN`/`NO_EVENTS` (общие для адаптеров Prometheus и Alertmanager; адаптеры не импортируют друг друга).
+  `application,slo,objective`; `SloNoEvents` не гасится. Имена алертов — константы `Application\Generation\AlertNames::BURN`/`NO_EVENTS`/`NOT_RUNNING` (общие для адаптеров Prometheus и Alertmanager; адаптеры не импортируют друг друга).
 - Полный файл: корень `receiver: slo-unrouted` (`AlertmanagerFileBuilder::UNROUTED_RECEIVER`), `receivers` = `slo-unrouted`, затем
   `AlertmanagerReceivers::names()`, без дублей (page == ticket или получатель по имени `slo-unrouted` выводятся один раз), без интеграций.
 - Ключи отсортированы `DeterministicYaml`: в обоих файлах `inhibit_rules` идёт первым. Golden-файлы — `tests/Fixtures/Generated/alertmanager/`.

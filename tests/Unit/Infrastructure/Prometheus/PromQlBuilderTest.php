@@ -17,6 +17,7 @@ use Msstc4Symfony\SloBundle\Application\Generation\Selector;
 use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Revision;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use Msstc4Symfony\SloBundle\Infrastructure\Prometheus\PromQlBuilder;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Generation\GenerationFixture;
@@ -278,6 +279,16 @@ final class PromQlBuilderTest extends TestCase
         $total = \sprintf('symfony_slo_events_total{application="shop",component=~"web|worker",slo="report.export",objective="availability",revision="%s"}', $objective->revision->value);
         self::assertSame('sum(increase(' . $total . '[{{.window}}]))', $builder->eventsIncrease(GenerationFixture::input()->selector, $objective, '{{.window}}'));
         self::assertSame('(sum(increase(' . substr($total, 0, -1) . ',result="bad"}[{{.window}}])) or vector(0))', $builder->badIncrease(GenerationFixture::input()->selector, $objective, '{{.window}}'));
+    }
+
+    public function testNotRunning(): void
+    {
+        $gauge = 'symfony_slo_scheduled_task_last_started_timestamp_seconds{application="shop",component=~"web|worker",task="command:app:sync-partners"}';
+
+        self::assertSame(
+            '(time() - max(' . $gauge . ') > 108000) or absent_over_time(' . $gauge . '[30h])',
+            (new PromQlBuilder())->notRunning(GenerationFixture::input()->selector, PointId::of(PointType::ScheduledTask, GenerationFixture::SYNC_PARTNERS_TASK), StoppedAfter::fromString('30h')),
+        );
     }
 
     /**

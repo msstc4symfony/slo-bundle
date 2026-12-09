@@ -537,3 +537,13 @@
 - Symfony 8.2 adds `KernelTestCase::runCommand()` (public static): a private test helper of the same name is a fatal
   error on 8.2 only. Local runs use 7.4 from the lock, so kernel-test helper names are checked by CI only — avoid
   generic names (`runCommand`, `runConsole` is used in `ConsoleSloKernelTest`).
+
+## Stopped-task alert (1.6, 2026-12-09 UTC)
+
+- `absent_over_time(gauge[W])` returns 1 when the range holds no sample at all, so a task whose gauge never existed
+  (new task, empty TSDB) fires `SloScheduledTaskNotRunning` at the first evaluation, not after W: the gauge is set only
+  on a run start. The "waits W after a deploy" holds only for a series that existed before. Promtool case
+  "a task that never started fires" (`tests/Fixtures/Promtool/not-running.test.yml`).
+- Range selectors are left-open in Prometheus 3: a series last sampled at t is absent for `[W]` from t + W on.
+- Scheduled-task SLOs need a `deadline` or a latency objective: a test catalog without one silently yields no definition
+  (`CatalogFixture` drops discovery errors), so the generated files are just `groups: []`.

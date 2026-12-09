@@ -12,6 +12,7 @@ use Msstc4Symfony\SloBundle\Application\Generation\Selector;
 use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Deadline;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use Msstc4Symfony\SloBundle\Infrastructure\MetricsBundle\SloMetric;
 
 /**
@@ -220,6 +221,17 @@ final readonly class PromQlBuilder
         }
 
         return $events . ' == 0';
+    }
+
+    /**
+     * The task has not started for longer than the interval; absent_over_time covers a series that is gone (or never
+     * appeared) for the whole interval.
+     */
+    public function notRunning(Selector $selector, PointId $task, StoppedAfter $after): string
+    {
+        $gauge = self::METRIC_PREFIX . SloMetric::SCHEDULED_TASK_LAST_STARTED->value . $this->matchers([...$this->base($selector), Matcher::equals('task', $task->id)]);
+
+        return \sprintf('(time() - max(%1$s) > %2$d) or absent_over_time(%1$s[%3$s])', $gauge, $after->seconds(), $after->toString());
     }
 
     /**

@@ -98,10 +98,12 @@ final class AmtoolTest extends TestCase
         yield 'page burn' => ['alertmanager/slo-alertmanager.yml', ['alertname=SloErrorBudgetBurn', 'severity=page', 'application=showcase'], 'slo-page'];
         yield 'ticket burn' => ['alertmanager/slo-alertmanager.yml', ['alertname=SloErrorBudgetBurn', 'severity=ticket', 'application=showcase'], 'slo-ticket'];
         yield 'no events' => ['alertmanager/slo-alertmanager.yml', ['alertname=SloNoEvents', 'severity=ticket', 'application=showcase'], 'slo-ticket'];
+        yield 'task not running' => ['alertmanager/slo-alertmanager.yml', ['alertname=SloScheduledTaskNotRunning', 'severity=ticket', 'application=showcase'], 'slo-ticket'];
         yield 'other alert falls to the root' => ['alertmanager/slo-alertmanager.yml', ['alertname=Other'], 'slo-unrouted'];
         yield 'merged: page burn' => ['alertmanager/merged.yml', ['alertname=SloErrorBudgetBurn', 'severity=page', 'application=showcase'], 'slo-page'];
         yield 'merged: ticket burn' => ['alertmanager/merged.yml', ['alertname=SloErrorBudgetBurn', 'severity=ticket', 'application=showcase'], 'slo-ticket'];
         yield 'merged: no events' => ['alertmanager/merged.yml', ['alertname=SloNoEvents', 'severity=ticket', 'application=showcase'], 'slo-ticket'];
+        yield 'merged: task not running' => ['alertmanager/merged.yml', ['alertname=SloScheduledTaskNotRunning', 'severity=ticket', 'application=showcase'], 'slo-ticket'];
         yield 'merged: other application is not routed by the fragment' => ['alertmanager/merged.yml', ['alertname=SloNoEvents', 'severity=ticket', 'application=other'], 'default'];
         yield 'merged: other alert falls to the user root' => ['alertmanager/merged.yml', ['alertname=Other'], 'default'];
     }

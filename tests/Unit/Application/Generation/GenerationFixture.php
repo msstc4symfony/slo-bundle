@@ -9,6 +9,7 @@ use Msstc4Symfony\SloBundle\Application\Attribute\Latency;
 use Msstc4Symfony\SloBundle\Application\Attribute\Slo;
 use Msstc4Symfony\SloBundle\Application\Binding\MetricBindingResolver;
 use Msstc4Symfony\SloBundle\Application\Binding\RevisionResolver;
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
 use Msstc4Symfony\SloBundle\Application\Coverage\Analyze\Action as CoverageAction;
 use Msstc4Symfony\SloBundle\Application\Discovery\CatalogAssembler;
 use Msstc4Symfony\SloBundle\Application\Discovery\CatalogExtras;
@@ -53,6 +54,8 @@ final class GenerationFixture
 
     public const SYNC_PARTNERS_TASK = 'command:app:sync-partners';
 
+    public const DAILY_TASK = 'command:app:daily-report';
+
     public static function catalog(float $checkoutLatencyTarget = 99.0, float $checkoutAvailabilityTarget = 99.9, bool $logicHistogram = true): CompiledSloCatalog
     {
         return CatalogFixture::build(
@@ -94,6 +97,19 @@ final class GenerationFixture
         );
     }
 
+    /**
+     * One daily task whose stopped-after interval is derived from its schedule: 24h + 6h = 30h.
+     */
+    public static function dailyTaskCatalog(): CompiledSloCatalog
+    {
+        return CatalogFixture::build(
+            static function (CatalogAssembler $assembler): void {
+                $assembler->declare(PointId::of(PointType::ScheduledTask, self::DAILY_TASK), new Slo('daily.report', [new Availability(99)], window: '3d', deadline: '10m'));
+            },
+            new CatalogExtras(scheduledTasks: [self::DAILY_TASK], scheduledTaskIntervals: [self::DAILY_TASK => 1800]),
+        );
+    }
+
     public static function routes(): InMemoryRouteCatalog
     {
         return new InMemoryRouteCatalog([
@@ -109,7 +125,7 @@ final class GenerationFixture
 
     public static function action(CompiledSloCatalog $catalog): Action
     {
-        return new Action(self::collector($catalog), new RuleGroupsBuilder(new PromQlBuilder(), new BurnRatePolicy(), new DeterministicYaml()), new BurnRatePolicy(), $catalog);
+        return new Action(self::collector($catalog), new RuleGroupsBuilder(new PromQlBuilder(), new BurnRatePolicy(), new DeterministicYaml()), new BurnRatePolicy(), $catalog, new StoppedAfterResolver($catalog));
     }
 
     public static function slothAction(CompiledSloCatalog $catalog): SlothAction

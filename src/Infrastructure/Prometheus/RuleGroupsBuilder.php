@@ -12,6 +12,7 @@ use Msstc4Symfony\SloBundle\Application\Generation\BurnRatePolicy;
 use Msstc4Symfony\SloBundle\Application\Generation\BurnRateSeverity;
 use Msstc4Symfony\SloBundle\Application\Generation\BurnRateWindow;
 use Msstc4Symfony\SloBundle\Application\Generation\Selector;
+use Msstc4Symfony\SloBundle\Application\Generation\StoppedTaskAlert;
 use Msstc4Symfony\SloBundle\Application\Port\RuleFileBuilderInterface;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Deadline;
 use Msstc4Symfony\SloBundle\Infrastructure\Yaml\DeterministicYaml;
@@ -19,7 +20,8 @@ use Override;
 
 /**
  * Recording rules and multi-window burn-rate alerts. Per SLO: `slo-<name>` every minute (short rates, target, alerts) and
- * `slo-<name>-window` every 5 minutes (3d rates, SLI, budget, coverage: scans over the whole window).
+ * `slo-<name>-window` every 5 minutes (3d rates, SLI, budget, coverage: scans over the whole window). The alerts file
+ * adds `slo-<name>-not-running` every minute for the stopped-task alerts, kept out of the burn-rate group.
  *
  * @phpstan-type RuleShape array{record?: non-empty-string, alert?: non-empty-string, expr: string, labels: array<non-empty-string, string>, annotations?: array{summary: non-empty-string}}
  *
@@ -31,12 +33,16 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
 
     private const SLOW = 'slow';
 
+    private const NOT_RUNNING = 'not-running';
+
     /**
      * Group key => name suffix.
      */
-    private const GROUPS = [self::FAST => '', self::SLOW => '-window'];
+    private const GROUPS = [self::FAST => '', self::SLOW => '-window', self::NOT_RUNNING => '-not-running'];
 
     private const SLOW_INTERVAL = '5m';
+
+    private const NOT_RUNNING_INTERVAL = '1m';
 
     public function __construct(
         private PromQlBuilder $promQl,
@@ -81,9 +87,14 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
     }
 
     #[Override]
-    public function alertRules(Selector $selector, array $objectives, ?int $noEventsAlertHours): string
+    public function alertRules(Selector $selector, array $objectives, ?int $noEventsAlertHours, array $stoppedTasks = []): string
     {
-        return $this->document($objectives, function (BoundObjective $objective) use ($selector, $noEventsAlertHours): array {
+        $notRunning = [];
+        foreach ($stoppedTasks as $task) {
+            $notRunning[$task->slo->value][] = $this->notRunning($task, $selector);
+        }
+
+        return $this->document($objectives, function (BoundObjective $objective) use ($selector, $noEventsAlertHours, &$notRunning): array {
             $target = $objective->objective->target;
             $windows = $this->burnRates->windows($objective->definition->window(), $target);
             $rules = [];
@@ -102,14 +113,18 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
             if ($noEventsAlertHours !== null) {
                 $rules[] = $this->alert(AlertNames::NO_EVENTS, $this->promQl->noEvents($selector, $objective, $noEventsAlertHours), $objective, $selector->application, BurnRateSeverity::Ticket, \sprintf('recorded no events in %dh', $noEventsAlertHours));
             }
+            // Per SLO, not per objective: the first objective of the SLO takes them.
+            $name = $objective->definition->name()->value;
+            $stopped = $notRunning[$name] ?? [];
+            unset($notRunning[$name]);
 
-            return [self::FAST => $rules];
+            return [self::FAST => $rules, self::NOT_RUNNING => $stopped];
         });
     }
 
     /**
      * @param list<BoundObjective> $objectives sorted by SLO name
-     * @param Closure(BoundObjective): array<self::FAST|self::SLOW, list<RuleShape>> $rules
+     * @param Closure(BoundObjective): array<self::FAST|self::SLOW|self::NOT_RUNNING, list<RuleShape>> $rules
      */
     private function document(array $objectives, Closure $rules): string
     {
@@ -125,7 +140,11 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
         foreach ($bySlo as $name => $byKey) {
             foreach (self::GROUPS as $key => $suffix) {
                 if (($byKey[$key] ?? []) !== []) {
-                    $interval = $key === self::FAST ? $this->fastInterval() : self::SLOW_INTERVAL;
+                    $interval = match ($key) {
+                        self::FAST => $this->fastInterval(),
+                        self::SLOW => self::SLOW_INTERVAL,
+                        self::NOT_RUNNING => self::NOT_RUNNING_INTERVAL,
+                    };
                     $groups[] = ['name' => 'slo-' . $name . $suffix, 'interval' => $interval, 'rules' => $byKey[$key]];
                 }
             }
@@ -223,6 +242,19 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
             $this->promQl->latest('slo:error_ratio:rate' . PromQlRenderer::duration($pair->shortWindowSeconds), $objective, $application),
             $threshold,
         );
+    }
+
+    /**
+     * @return RuleShape
+     */
+    private function notRunning(StoppedTaskAlert $task, Selector $selector): array
+    {
+        return [
+            'alert' => AlertNames::NOT_RUNNING,
+            'expr' => $this->promQl->notRunning($selector, $task->task, $task->after),
+            'labels' => ['application' => $selector->application, 'severity' => BurnRateSeverity::Ticket->value, 'slo' => $task->slo->value, 'task' => $task->task->id],
+            'annotations' => ['summary' => \sprintf('Scheduled task %s of SLO %s has not started for more than %s', $task->task->id, $task->slo->value, $task->after->toString())],
+        ];
     }
 
     /**
