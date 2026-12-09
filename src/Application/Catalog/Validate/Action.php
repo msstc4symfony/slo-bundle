@@ -7,6 +7,7 @@ namespace Msstc4Symfony\SloBundle\Application\Catalog\Validate;
 use Msstc4Symfony\SloBundle\Application\Binding\MetricBindingResolver;
 use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
 use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterSource;
+use Msstc4Symfony\SloBundle\Application\Discovery\ScheduledTaskPoint;
 use Msstc4Symfony\SloBundle\Application\Discovery\SloDeclaration;
 use Msstc4Symfony\SloBundle\Application\Generation\BurnRatePolicy;
 use Msstc4Symfony\SloBundle\Application\Generation\GenerateRules\Action as GenerateRules;
@@ -80,7 +81,7 @@ final readonly class Action
             }
         }
 
-        array_push($warnings, ...$this->syncOnlyWarnings());
+        array_push($warnings, ...$this->syncOnlyWarnings(), ...$this->messageTaskIntervalWarnings(), ...$this->schedulerHandlerWarnings());
         [$stoppedAfterErrors, $stoppedAfterWarnings] = $this->stoppedAfterBelowScrapes();
         array_push($warnings, ...$stoppedAfterWarnings);
 
@@ -171,6 +172,54 @@ final readonly class Action
         }
 
         return [$errors, $warnings];
+    }
+
+    /**
+     * A hand-built schedule cannot be read, so the interval of a marked message is only ever declared.
+     *
+     * @return list<non-empty-string>
+     */
+    private function messageTaskIntervalWarnings(): array
+    {
+        $warnings = [];
+        foreach ($this->catalog->all() as $definition) {
+            foreach ($definition->points() as $point) {
+                if (!str_starts_with($point->id, ScheduledTaskPoint::MESSAGE_PREFIX)) {
+                    continue;
+                }
+                if ($this->stoppedAfter->resolve($definition, $point)->source === StoppedAfterSource::None) {
+                    $warnings[] = \sprintf('scheduled task "%s" of SLO "%s" has no stopped-after interval: a hand-built schedule cannot be read, declare stoppedAfter', $point->id, $definition->name()->value);
+                }
+            }
+        }
+
+        return $warnings;
+    }
+
+    /**
+     * @return list<non-empty-string>
+     */
+    private function schedulerHandlerWarnings(): array
+    {
+        $transports = [];
+        foreach ($this->diagnostics->extras()->handlers as $handler) {
+            if ($handler->fromTransport !== null && str_starts_with($handler->fromTransport, 'scheduler_')) {
+                $transports[$handler->messageClass] ??= $handler->fromTransport;
+            }
+        }
+        $warnings = [];
+        foreach ($this->catalog->all() as $definition) {
+            if ($definition->pointType() !== PointType::MessengerMessage) {
+                continue;
+            }
+            foreach ($definition->points() as $point) {
+                if (isset($transports[$point->id])) {
+                    $warnings[] = \sprintf('SLO %s: %s is consumed from scheduler transport "%s" and measured as a Messenger message; mark %s with #[ScheduledTask] to measure it as a scheduled task', $definition->name()->value, $point->toString(), $transports[$point->id], $point->id);
+                }
+            }
+        }
+
+        return $warnings;
     }
 
     /**

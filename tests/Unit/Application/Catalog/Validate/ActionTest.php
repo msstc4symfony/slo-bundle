@@ -266,6 +266,45 @@ final class ActionTest extends TestCase
         self::assertSame([], array_values(array_filter($this->validate($catalog, 30)->warnings, static fn (string $warning): bool => str_contains($warning, 'stoppedAfter'))));
     }
 
+    public function testMessageTaskWithoutStoppedAfterWarnsOnceAndOnlyThen(): void
+    {
+        $catalog = CatalogFixture::build(function ($assembler): void {
+            $assembler->declare($this->task('message:App\\Message\\Bare'), new Slo('bare.run', [new Availability(99)], deadline: '5m'));
+            $assembler->declare($this->task('message:App\\Message\\Declared'), new Slo('declared.run', [new Availability(99)], deadline: '5m', stoppedAfter: '25h'));
+            $assembler->declare($this->task('message:App\\Message\\Off'), new Slo('off.run', [new Availability(99)], deadline: '5m', stoppedAfter: false));
+            $assembler->declare($this->task('command:app:plain'), new Slo('plain.run', [new Availability(99)], deadline: '5m'));
+        });
+
+        $output = $this->validate($catalog, 60);
+
+        self::assertSame([
+            'scheduled task "message:App\\Message\\Bare" of SLO "bare.run" has no stopped-after interval: a hand-built schedule cannot be read, declare stoppedAfter',
+        ], $output->warnings);
+    }
+
+    public function testSchedulerBoundHandlerOfAnUnmarkedSloMessageWarns(): void
+    {
+        $bound = 'App\\Message\\Reports';
+        $other = 'App\\Message\\Mails';
+        $catalog = CatalogFixture::build(
+            static function ($assembler) use ($bound, $other): void {
+                $assembler->declare(PointId::of(PointType::MessengerMessage, $bound), new Slo('reports.handle', [new Availability(99)]));
+                $assembler->declare(PointId::of(PointType::MessengerMessage, $other), new Slo('mails.handle', [new Availability(99)]));
+            },
+            new CatalogExtras(handlers: [
+                new HandlerInfo(stdClass::class, $bound, true, 'scheduler_reports'),
+                new HandlerInfo(stdClass::class, $other, true, 'async'),
+                new HandlerInfo(ArrayObject::class, 'App\\Message\\NoSlo', true, 'scheduler_reports'),
+            ]),
+        );
+
+        $output = $this->validate($catalog, 60);
+
+        self::assertSame([
+            'SLO reports.handle: messenger_message:App\\Message\\Reports is consumed from scheduler transport "scheduler_reports" and measured as a Messenger message; mark App\\Message\\Reports with #[ScheduledTask] to measure it as a scheduled task',
+        ], $output->warnings);
+    }
+
     private function validate(CompiledSloCatalog $catalog, int $scrapeIntervalSeconds): Output
     {
         return (new Action(
