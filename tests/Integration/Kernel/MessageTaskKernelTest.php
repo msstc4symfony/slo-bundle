@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Msstc4Symfony\SloBundle\Test\Integration\Kernel;
 
 use Msstc4Symfony\MetricsBundle\Application\Port\MetricStorageInterface;
+use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\FailureSwitch;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\PlainMessage;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\SyncPrices;
-use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\SyncPricesHandler;
 use Override;
 use PHPUnit\Framework\Attributes\RequiresMethod;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -15,6 +15,7 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
+use Symfony\Component\Console\Messenger\RunCommandMessage;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
@@ -42,7 +43,6 @@ final class MessageTaskKernelTest extends KernelTestCase
     protected function tearDown(): void
     {
         Clock::set(new NativeClock());
-        SyncPricesHandler::$failing = false;
         parent::tearDown();
         (new Filesystem())->remove(MessageTaskRunTestKernel::cacheRoot());
     }
@@ -71,11 +71,14 @@ final class MessageTaskKernelTest extends KernelTestCase
             'last_started_timestamp_seconds|' . self::TASK => 1,
             'started_total|' . self::TASK => 1,
         ], $this->runs());
+        self::assertSame(['sync-prices|availability|good' => 1], $this->counts());
     }
 
     public function testFailingMarkedMessageIsAnErrorRun(): void
     {
-        SyncPricesHandler::$failing = true;
+        $failures = self::getContainer()->get(FailureSwitch::class);
+        self::assertInstanceOf(FailureSwitch::class, $failures);
+        $failures->failing = true;
 
         try {
             $this->dispatch(new SyncPrices(), new TransportNamesStamp([MessageTaskRunTestKernel::SYNC]));
@@ -111,6 +114,23 @@ final class MessageTaskKernelTest extends KernelTestCase
         self::assertSame(1, $this->runs()['started_total|' . self::SYNC] ?? 0);
         self::assertSame(1, $this->runs()['finished_total|' . self::SYNC . '|success'] ?? 0);
         self::assertSame(['partners.sync|availability|good' => 1, 'sync-prices|availability|good' => 1], $this->counts());
+    }
+
+    /**
+     * RunCommandMessageHandler runs the command as a top-level console command; the console listener must leave the
+     * run to the Messenger path. Needs Messenger and Console only.
+     */
+    public function testRunCommandMessageHandledInlineIsOneRun(): void
+    {
+        $this->dispatch(new RunCommandMessage('app:sync-partners'));
+
+        self::assertSame([
+            'duration_seconds_count|' . self::SYNC . '|success' => 1,
+            'finished_total|' . self::SYNC . '|success' => 1,
+            'last_started_timestamp_seconds|' . self::SYNC => 1,
+            'started_total|' . self::SYNC => 1,
+        ], $this->runs());
+        self::assertSame(['partners.sync|availability|good' => 1], $this->counts());
     }
 
     public function testUnmarkedMessageWritesNoRunMetrics(): void

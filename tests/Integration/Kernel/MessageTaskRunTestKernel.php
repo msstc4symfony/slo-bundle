@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Msstc4Symfony\SloBundle\Test\Integration\Kernel;
 
 use Msstc4Symfony\MetricsBundle\MetricsBundle;
+use Msstc4Symfony\SloBundle\Infrastructure\Console\ProcessEnvironmentInterface;
 use Msstc4Symfony\SloBundle\SloBundle;
+use Msstc4Symfony\SloBundle\Test\Fixtures\Console\FakeProcessEnvironment;
+use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\FailureSwitch;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\PlainMessage;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\PlainMessageHandler;
 use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\ReportsSchedule;
@@ -86,9 +89,13 @@ final class MessageTaskRunTestKernel extends Kernel
         ]);
 
         $services = $container->services()->defaults()->autowire()->autoconfigure();
+        $services->set(FailureSwitch::class)->public();
         $services->set(SyncPricesHandler::class);
         $services->set(PlainMessageHandler::class);
         $services->set(SyncPartnersCommand::class);
+        // A bin/console process run by cron: the console listener measures top-level commands.
+        $services->set(FakeProcessEnvironment::class);
+        $services->alias(ProcessEnvironmentInterface::class, FakeProcessEnvironment::class);
         if ($scheduler) {
             $services->set(ReportsSchedule::class);
             // FrameworkBundle drops "clock" when symfony/clock is only a dev dependency of the root package, as it is here.

@@ -10,14 +10,16 @@ use RuntimeException;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 #[AsMessageHandler]
-final class SyncPricesHandler
+final readonly class SyncPricesHandler
 {
-    public static bool $failing = false;
+    public function __construct(private FailureSwitch $failures = new FailureSwitch())
+    {
+    }
 
     #[Slo(name: 'sync-prices', objectives: [new Availability(99.0)], deadline: '10m', stoppedAfter: '25h')]
     public function __invoke(SyncPrices $message): string
     {
-        if (self::$failing) {
+        if ($this->failures->failing) {
             throw new RuntimeException('Price sync failed.');
         }
 

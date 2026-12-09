@@ -20,6 +20,7 @@ use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskMessage;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRunListener;
 use Msstc4Symfony\SloBundle\Infrastructure\Scheduler\ScheduledTaskRuns;
+use Msstc4Symfony\SloBundle\Test\Fixtures\MessageTask\SyncPrices;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Operation\FakeClock;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Operation\ThrowingCatalog;
@@ -73,6 +74,7 @@ final class ScheduledTaskRunsTest extends TestCase
             $assembler->declare(ScheduledTaskPoint::forCommand('app:sync-partners'), new Slo('partners.sync', [new Availability(99.5)], deadline: '10m'));
             $assembler->declare(ScheduledTaskPoint::forService('app.report', '__invoke'), new Slo('reports.run', [new Availability(99)], deadline: '1m'));
             $assembler->declare(ScheduledTaskPoint::forService('app.export', '__invoke'), new Slo('reports.run', [new Availability(99)], deadline: '2m'));
+            $assembler->declare(ScheduledTaskPoint::forMessage(SyncPrices::class), new Slo('sync-prices', [new Availability(99)], deadline: '10m'));
         }, new CatalogExtras(failureTransports: ['failed']));
         $this->recorder = new RecordingEventRecorder();
         $this->writer = new RecordingRunWriter();
@@ -184,6 +186,21 @@ final class ScheduledTaskRunsTest extends TestCase
         $this->assertNothingWritten();
     }
 
+    public function testReplayOfAMarkedMessageIsNoRun(): void
+    {
+        $listener = $this->listener(messageClasses: [SyncPrices::class]);
+        $envelope = new Envelope(new SyncPrices());
+
+        $this->registry->start($envelope->with(new ReceivedStamp('failed'), new ConsumedByWorkerStamp()));
+        $this->registry->start($envelope->with(new SentToFailureTransportStamp('async'), new ReceivedStamp('async'), new ConsumedByWorkerStamp()));
+
+        $listener->onHandled(new WorkerMessageHandledEvent($envelope, 'failed'));
+        $this->assertNothingWritten();
+
+        $this->started($envelope, 'async');
+        self::assertSame([['started', 'message:' . SyncPrices::class]], $this->writer->calls, 'the first delivery is a run');
+    }
+
     public function testRunFinishingLongAfterItsDeadlineStillReachesTheRecorderWhichSkipsItPerSlo(): void
     {
         $listener = $this->listener();
@@ -277,14 +294,17 @@ final class ScheduledTaskRunsTest extends TestCase
         self::assertSame([['warning', 'Scheduled task run was not recorded.']], $this->logger->records);
     }
 
-    private function listener(?SloCatalogInterface $catalog = null, ?ExpectedFailureClassifierInterface $classifier = null): ScheduledTaskRunListener
+    /**
+     * @param list<class-string> $messageClasses
+     */
+    private function listener(?SloCatalogInterface $catalog = null, ?ExpectedFailureClassifierInterface $classifier = null, array $messageClasses = []): ScheduledTaskRunListener
     {
         $this->registry = new ScheduledTaskRuns(
             new ScheduledTaskRunTracker($catalog ?? $this->catalog, $this->recorder, $this->writer, $this->clock, $this->logger),
             $this->catalog,
             $classifier ?? new ExpectedFailureStub(),
             $this->logger,
-            new ScheduledTaskMessage(),
+            new ScheduledTaskMessage($messageClasses),
         );
 
         return new ScheduledTaskRunListener($this->registry);

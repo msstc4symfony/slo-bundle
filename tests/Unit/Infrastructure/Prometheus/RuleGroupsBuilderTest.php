@@ -87,31 +87,20 @@ final class RuleGroupsBuilderTest extends TestCase
         $output = GenerationFixture::action(GenerationFixture::messageTaskCatalog())(GenerationFixture::input());
         $files = [];
         foreach ($output->files->files as $file) {
-            $files[$file->relativePath] = Yaml::parse($file->contents);
+            $files[$file->relativePath] = $file->contents;
         }
         $gauge = 'symfony_slo_scheduled_task_last_started_timestamp_seconds{application="shop",component=~"web|worker",task="message:App\\\\Message\\\\SyncPrices"}';
 
-        $alerts = $files['prometheus/slo-alerts.rules.yml'] ?? null;
-        self::assertIsArray($alerts);
-        self::assertIsArray($alerts['groups']);
-        $notRunning = array_column($alerts['groups'], 'rules', 'name')['slo-prices.sync-not-running'] ?? null;
-        self::assertIsArray($notRunning);
+        $notRunning = $this->rulesByGroup($files['prometheus/slo-alerts.rules.yml'] ?? '')['slo-prices.sync-not-running'] ?? [];
         self::assertSame(['time() - max(' . $gauge . ') > 108000', 'absent(' . $gauge . ')'], array_column($notRunning, 'expr'));
         foreach ($notRunning as $rule) {
-            self::assertIsArray($rule);
             self::assertIsArray($rule['labels']);
             self::assertSame('message:App\Message\SyncPrices', $rule['labels']['task']);
         }
 
-        $recording = $files['prometheus/slo-recording.rules.yml'] ?? null;
-        self::assertIsArray($recording);
-        self::assertIsArray($recording['groups']);
         $taskSelectors = [];
-        foreach ($recording['groups'] as $group) {
-            self::assertIsArray($group);
-            self::assertIsArray($group['rules']);
-            foreach ($group['rules'] as $rule) {
-                self::assertIsArray($rule);
+        foreach ($this->rulesByGroup($files['prometheus/slo-recording.rules.yml'] ?? '') as $rules) {
+            foreach ($rules as $rule) {
                 self::assertIsString($rule['expr']);
                 preg_match_all('/task=~?"(?:[^"\\\\]|\\\\.)*"/', $rule['expr'], $m);
                 $taskSelectors = [...$taskSelectors, ...$m[0]];
@@ -119,5 +108,29 @@ final class RuleGroupsBuilderTest extends TestCase
         }
         self::assertNotSame([], $taskSelectors);
         self::assertSame(['task="message:App\\\\Message\\\\SyncPrices"'], array_values(array_unique($taskSelectors)));
+    }
+
+    /**
+     * @return array<string, list<array<array-key, mixed>>>
+     */
+    private function rulesByGroup(string $yaml): array
+    {
+        $document = Yaml::parse($yaml);
+        self::assertIsArray($document);
+        self::assertIsArray($document['groups']);
+        $groups = [];
+        foreach ($document['groups'] as $group) {
+            self::assertIsArray($group);
+            self::assertIsString($group['name']);
+            self::assertIsArray($group['rules']);
+            $rules = [];
+            foreach ($group['rules'] as $rule) {
+                self::assertIsArray($rule);
+                $rules[] = $rule;
+            }
+            $groups[$group['name']] = $rules;
+        }
+
+        return $groups;
     }
 }
