@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
+use stdClass;
 use Symfony\Component\Scheduler\RecurringMessage;
 use Symfony\Component\Scheduler\Trigger\PeriodicalTrigger;
 use Symfony\Component\Scheduler\Trigger\TriggerInterface;
@@ -55,9 +56,9 @@ final class ScheduleInterval
      * Never throws: any failure (unparsable expression, unknown timezone) yields null.
      *
      * @param array<array-key, mixed> $tag attributes of the `scheduler.task` tag
-     * @param string $context the message string RecurringMessage::cron() hashes with
+     * @param string|null $context the message string RecurringMessage::cron() hashes with; null when unknown
      */
-    public static function of(array $tag, string $context): ?StoppedAfter
+    public static function of(array $tag, ?string $context): ?StoppedAfter
     {
         try {
             $gap = match ($tag['trigger'] ?? null) {
@@ -79,13 +80,14 @@ final class ScheduleInterval
     }
 
     /**
-     * Going through RecurringMessage resolves hashed expressions exactly as the installed Symfony line does.
+     * Going through RecurringMessage resolves hashed expressions exactly as the installed Symfony line does. Without a
+     * context the message is not Stringable, so RecurringMessage rejects a hashed expression instead of hashing a guess.
      *
-     * @param string $context the message string RecurringMessage::cron() hashes with
+     * @param string|null $context the message string RecurringMessage::cron() hashes with
      */
-    public static function cronTrigger(string $expression, string $context): TriggerInterface
+    public static function cronTrigger(string $expression, ?string $context): TriggerInterface
     {
-        return RecurringMessage::cron($expression, new ScheduleContext($context), 'UTC')->getTrigger();
+        return RecurringMessage::cron($expression, $context === null ? new stdClass() : new ScheduleContext($context), 'UTC')->getTrigger();
     }
 
     /**
@@ -123,7 +125,7 @@ final class ScheduleInterval
      *
      * @return positive-int|null
      */
-    private static function cronGap(array $tag, string $context): ?int
+    private static function cronGap(array $tag, ?string $context): ?int
     {
         $expression = $tag['expression'] ?? null;
         if (!\is_string($expression) || !class_exists(CronExpression::class) || !class_exists(RecurringMessage::class)) {

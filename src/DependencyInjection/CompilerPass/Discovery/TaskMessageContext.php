@@ -4,83 +4,79 @@ declare(strict_types=1);
 
 namespace Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery;
 
-use Symfony\Component\Console\Input\ArrayInput;
-use Symfony\Component\Console\Messenger\RunCommandMessage;
-use Symfony\Component\Messenger\Message\RedispatchMessage;
-use Symfony\Component\Scheduler\Messenger\ServiceCallMessage;
+use Stringable;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\Scheduler\DependencyInjection\AddScheduleMessengerPass;
+use Throwable;
 
 /**
  * The string of the message AddScheduleMessengerPass builds for one `scheduler.task` tag: RecurringMessage::cron()
- * hashes a hashed expression with it.
+ * hashes a hashed expression with it. The installed pass itself builds the message, because its rules (command name,
+ * array arguments, transports) differ between Symfony releases: 7.4.0 turns array arguments into "Array".
  *
  * @internal
  */
 final class TaskMessageContext
 {
+    private const TAG = 'scheduler.task';
+
+    private const SCHEDULE = 'slo_context';
+
     private function __construct()
     {
     }
 
     /**
-     * @param non-empty-string|null $commandName null for a service task
-     * @param array<array-key, mixed> $tag
-     */
-    public static function of(?string $commandName, string $serviceId, string $method, array $tag): string
-    {
-        $message = $commandName !== null ? self::command($commandName, $tag) : self::service($serviceId, $method, $tag);
-        $transports = self::transports($tag);
-        if ($transports === null || !class_exists(RedispatchMessage::class)) {
-            return $message;
-        }
-
-        // RecurringMessage::cron() unwraps envelopes only, so a redispatched task hashes with the wrapper's string.
-        return (string) new RedispatchMessage(new ScheduleContext($message), $transports);
-    }
-
-    /**
-     * AddScheduleMessengerPass redispatches when the attribute is truthy in PHP terms (so not for "", "0" or []).
+     * Never throws: null when symfony/scheduler is absent or its pass rejects the tag.
      *
      * @param array<array-key, mixed> $tag
-     *
-     * @return non-empty-string|non-empty-list<string>|null
      */
-    private static function transports(array $tag): string|array|null
+    public static function of(ContainerBuilder $container, string $serviceId, array $tag): ?string
     {
-        $transports = $tag['transports'] ?? null;
-        if (\is_string($transports)) {
-            return $transports === '' || $transports === '0' ? null : $transports;
-        }
-        if (!\is_array($transports) || $transports === []) {
+        if (!class_exists(AddScheduleMessengerPass::class) || !$container->hasDefinition($serviceId)) {
             return null;
         }
 
-        return array_values(array_map(static fn (mixed $transport): string => \is_scalar($transport) ? (string) $transport : '', $transports));
+        // The pass may warn or deprecate (7.4.0 casts array arguments to string); the real pass reports the same.
+        set_error_handler(static fn (): bool => true);
+        try {
+            $scratch = new ContainerBuilder($container->getParameterBag());
+            $scratch->setResourceTracking(false);
+            $definition = clone $container->getDefinition($serviceId);
+            $definition->clearTag(self::TAG)->addTag(self::TAG, array_merge($tag, ['schedule' => self::SCHEDULE]));
+            $scratch->setDefinition($serviceId, $definition);
+            (new AddScheduleMessengerPass())->process($scratch);
+
+            $call = $scratch->getDefinition('scheduler.provider.' . self::SCHEDULE)->getMethodCalls()[0] ?? null;
+            $task = \is_array($call) && \is_array($call[1] ?? null) ? $call[1][0] ?? null : null;
+            $message = $task instanceof Definition ? self::instantiate($scratch, $task->getArgument('$message')) : null;
+
+            return $message instanceof Stringable ? (string) $message : null;
+        } catch (Throwable) {
+            return null;
+        } finally {
+            restore_error_handler();
+        }
     }
 
     /**
-     * @param array<array-key, mixed> $tag
+     * The message definitions of the pass hold only constructor arguments, nested definitions and parameters.
      */
-    private static function command(string $name, array $tag): string
+    private static function instantiate(ContainerBuilder $container, mixed $value): mixed
     {
-        $arguments = $tag['arguments'] ?? '';
-        $input = match (true) {
-            \is_array($arguments) => (string) new ArrayInput(['command' => $name, ...$arguments]),
-            \is_string($arguments) && $arguments !== '' => $name . ' ' . $arguments,
-            default => $name,
-        };
+        if ($value instanceof Definition) {
+            $class = $value->getClass();
+            if ($class === null || !class_exists($class)) {
+                return null;
+            }
 
-        return (string) new RunCommandMessage($input);
-    }
-
-    /**
-     * @param array<array-key, mixed> $tag
-     */
-    private static function service(string $id, string $method, array $tag): string
-    {
-        if (!class_exists(ServiceCallMessage::class)) {
-            return '';
+            return new $class(...array_map(static fn (mixed $argument): mixed => self::instantiate($container, $argument), $value->getArguments()));
+        }
+        if (\is_array($value)) {
+            return array_map(static fn (mixed $item): mixed => self::instantiate($container, $item), $value);
         }
 
-        return (string) new ServiceCallMessage($id, $method, (array) ($tag['arguments'] ?? []));
+        return $container->getParameterBag()->unescapeValue($container->getParameterBag()->resolveValue($value));
     }
 }

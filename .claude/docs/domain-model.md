@@ -79,8 +79,8 @@
   не задача → `none`; `stoppedAfter: false` → `off`; объявленный → `declared`; иначе `CatalogExtras::$scheduledTaskIntervals[point->id]`
   → `derived`; иначе `none`. Выведенные минуты лежат в extras дампа (`scheduled_task_intervals`), не в определении SLO, и в ревизию не входят.
 - `ScheduledTaskReader::derivedIntervals()` берёт минимум по тегам точки и только для точек собранных SLO без объявленного
-  `stoppedAfter` (вызывается после `assemble()`); контекст хешированного cron — `TaskMessageContext::of()`: строка `RunCommandMessage`
-  (как во `AddScheduleMessengerPass`) или `ServiceCallMessage`, обёрнутая в `RedispatchMessage` при `transports`. Тег без интервала (кроме тега с `until`) пишется в лог компиляции контейнера:
+  `stoppedAfter` (вызывается после `assemble()`); контекст хешированного cron — `TaskMessageContext::of()`: строка сообщения, которое строит сам
+  установленный `AddScheduleMessengerPass` на временном контейнере (`RunCommandMessage` / `ServiceCallMessage`, обёрнутое в `RedispatchMessage` при `transports`). Тег без интервала (кроме тега с `until`) пишется в лог компиляции контейнера:
   `slo: no stopped-after interval derived for scheduled task "<id>" (<trigger> "<expr|freq>")`. Две cron-строки одной точки (03:00 и 15:00)
   дают интервал каждой отдельно (30h), а не объединения (15h) — так задумано (спека 5.3).
 - `slo:list`: колонка «Stopped after» / JSON `stopped_after` (по точкам, одинаковые схлопываются; `null` у не-задач).

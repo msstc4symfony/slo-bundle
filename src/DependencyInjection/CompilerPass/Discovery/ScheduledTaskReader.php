@@ -72,7 +72,7 @@ final readonly class ScheduledTaskReader
     {
         $wanted = $this->pointsWithoutDeclaredInterval($definitions);
         $minutes = [];
-        foreach (self::tasks($container) as [$point, $tag, $id, $commandName, $method]) {
+        foreach (self::tasks($container) as [$point, $tag, $id]) {
             if (!$point instanceof PointId || !isset($wanted[$point->id])) {
                 continue;
             }
@@ -82,7 +82,7 @@ final readonly class ScheduledTaskReader
 
                 continue;
             }
-            $interval = ScheduleInterval::of($tag, self::context($commandName, $id, $method, $tag));
+            $interval = ScheduleInterval::of($tag, TaskMessageContext::of($container, $id, $tag));
             if ($interval instanceof StoppedAfter) {
                 $minutes[$point->id] = min($minutes[$point->id] ?? $interval->minutes, $interval->minutes);
             } elseif (($tag['until'] ?? null) === null) {
@@ -99,25 +99,16 @@ final readonly class ScheduledTaskReader
      *
      * @internal
      *
-     * @return list<array{array<array-key, mixed>, string}>
+     * @return list<array{array<array-key, mixed>, string|null}>
      */
     public static function tagContexts(ContainerBuilder $container): array
     {
         $contexts = [];
-        foreach (self::tasks($container) as [, $tag, $id, $commandName, $method]) {
-            $contexts[] = [$tag, self::context($commandName, $id, $method, $tag)];
+        foreach (self::tasks($container) as [, $tag, $id]) {
+            $contexts[] = [$tag, TaskMessageContext::of($container, $id, $tag)];
         }
 
         return $contexts;
-    }
-
-    /**
-     * @param non-empty-string|null $commandName
-     * @param array<array-key, mixed> $tag
-     */
-    private static function context(?string $commandName, string $id, string $method, array $tag): string
-    {
-        return TaskMessageContext::of($commandName, $id, $method, $tag);
     }
 
     /**
