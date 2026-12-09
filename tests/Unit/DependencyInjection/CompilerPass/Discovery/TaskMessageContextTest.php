@@ -7,6 +7,7 @@ namespace Msstc4Symfony\SloBundle\Test\Unit\DependencyInjection\CompilerPass\Dis
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\TaskMessageContext;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\CleanupTask;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\MidnightCommand;
+use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\ReportTasks;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresMethod;
 use PHPUnit\Framework\TestCase;
@@ -45,7 +46,11 @@ final class TaskMessageContextTest extends TestCase
     public function testTruthyTransportsWrapTheMessage(): void
     {
         self::assertSame('@app.task via async', $this->context(self::CRON + ['transports' => 'async']));
-        self::assertSame('@app.task::run via async, sync', $this->context(self::CRON + ['method' => 'run', 'transports' => ['async', 'sync']]));
+        $container = new ContainerBuilder();
+        // Symfony 8.2 rejects a task method the class does not have.
+        $container->register('app.reports', ReportTasks::class);
+
+        self::assertSame('@app.reports::daily via async, sync', TaskMessageContext::of($container, 'app.reports', self::CRON + ['method' => 'daily', 'transports' => ['async', 'sync']]));
     }
 
     public function testACommandTaskRunsItsNameWithTheArguments(): void
