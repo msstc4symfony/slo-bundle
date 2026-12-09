@@ -40,6 +40,7 @@
   },
   "require-dev": {
     "deptrac/deptrac": "^4.6",
+    "dragonmantank/cron-expression": "^3.1",
     "friendsofphp/php-cs-fixer": "^3.76",
     "infection/infection": "^0.32",
     "justinrainbow/json-schema": "^6.6",
@@ -75,6 +76,7 @@
     }
   },
   "suggest": {
+    "dragonmantank/cron-expression": "To derive the stopped-after interval of #[AsCronTask] tasks",
     "msstc4symfony/logic-bundle": "To declare SLOs on logic-bundle Actions (with msstc4symfony/slo-bridge-logic)",
     "msstc4symfony/slo-bridge-logic": "To discover and measure msstc4symfony/logic-bundle Actions as SLO points",
     "msstc4symfony/slo-bridge-profiling": "To open a msstc4symfony/profiling-bundle span around every SLO operation",

@@ -1,0 +1,105 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Msstc4Symfony\SloBundle\Test\Unit\DependencyInjection\CompilerPass\Discovery;
+
+use Cron\CronExpression;
+use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\ScheduleInterval;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+final class ScheduleIntervalTest extends TestCase
+{
+    /**
+     * @return iterable<string, array{int|string, string}>
+     */
+    public static function frequencies(): iterable
+    {
+        yield 'seconds' => [15, '6m'];
+        yield 'relative string' => ['1 day', '30h'];
+        yield 'ISO-8601 duration' => ['PT1H', '75m'];
+    }
+
+    #[DataProvider('frequencies')]
+    public function testAPeriodicTaskWaitsOneFrequencyPlusGrace(int|string $frequency, string $expected): void
+    {
+        self::assertSame($expected, $this->interval(['trigger' => 'every', 'frequency' => $frequency]));
+    }
+
+    public function testAPeriodicTaskWithAnEndHasNoInterval(): void
+    {
+        self::assertNull(ScheduleInterval::of(['trigger' => 'every', 'frequency' => 60, 'until' => '2030-01-01'], '@app.task'));
+    }
+
+    public function testJitterIsAdded(): void
+    {
+        self::assertSame('76m', $this->interval(['trigger' => 'every', 'frequency' => 3600, 'jitter' => 60]));
+    }
+
+    public function testAWeekdayCronCoversTheWeekend(): void
+    {
+        $this->requireCron();
+
+        self::assertSame('90h', $this->interval(['trigger' => 'cron', 'expression' => '0 9 * * 1-5']));
+    }
+
+    /**
+     * @return iterable<string, array{string, string|null, string}>
+     */
+    public static function crons(): iterable
+    {
+        yield 'daily' => ['0 3 * * *', null, '30h'];
+        yield 'every five minutes' => ['*/5 * * * *', null, '10m'];
+        yield 'daily in a DST timezone' => ['0 3 * * *', 'Europe/Berlin', '31h'];
+    }
+
+    #[DataProvider('crons')]
+    public function testACronWaitsItsLongestGapPlusGrace(string $expression, ?string $timezone, string $expected): void
+    {
+        $this->requireCron();
+
+        self::assertSame($expected, $this->interval(['trigger' => 'cron', 'expression' => $expression, 'timezone' => $timezone]));
+    }
+
+    public function testAMonthlyCronWaitsTheLongestMonth(): void
+    {
+        $this->requireCron();
+
+        $interval = ScheduleInterval::of(['trigger' => 'cron', 'expression' => '0 0 1 * *'], '@app.task');
+
+        self::assertInstanceOf(StoppedAfter::class, $interval);
+        self::assertSame(55800, $interval->minutes);
+        self::assertSame('930h', $interval->toString());
+    }
+
+    public function testAHashedCronResolvesWithTheMessageAsContext(): void
+    {
+        $this->requireCron();
+
+        self::assertSame('30h', $this->interval(['trigger' => 'cron', 'expression' => '#midnight']));
+    }
+
+    public function testAnUnparsableCronHasNoInterval(): void
+    {
+        $this->requireCron();
+
+        self::assertNull(ScheduleInterval::of(['trigger' => 'cron', 'expression' => 'not a cron'], '@app.task'));
+    }
+
+    /**
+     * @param array<string, mixed> $tag
+     */
+    private function interval(array $tag): ?string
+    {
+        return ScheduleInterval::of($tag, '@app.task')?->toString();
+    }
+
+    private function requireCron(): void
+    {
+        if (!class_exists(CronExpression::class)) {
+            self::markTestSkipped('dragonmantank/cron-expression is not installed.');
+        }
+    }
+}
