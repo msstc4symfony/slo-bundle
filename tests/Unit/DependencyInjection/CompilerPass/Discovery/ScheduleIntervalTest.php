@@ -33,6 +33,11 @@ final class ScheduleIntervalTest extends TestCase
         self::assertNull(ScheduleInterval::of(['trigger' => 'every', 'frequency' => 60, 'until' => '2030-01-01'], '@app.task'));
     }
 
+    public function testAPeriodicTaskStartingLaterKeepsItsFrequency(): void
+    {
+        self::assertSame('75m', $this->interval(['trigger' => 'every', 'frequency' => 3600, 'from' => '2027-06-01T00:00:00Z']));
+    }
+
     public function testJitterIsAdded(): void
     {
         self::assertSame('76m', $this->interval(['trigger' => 'every', 'frequency' => 3600, 'jitter' => 60]));
@@ -72,6 +77,14 @@ final class ScheduleIntervalTest extends TestCase
         self::assertInstanceOf(StoppedAfter::class, $interval);
         self::assertSame(55800, $interval->minutes);
         self::assertSame('930h', $interval->toString());
+    }
+
+    public function testAWeekdayPatternIsWalkedOverItsWholeCalendarCycle(): void
+    {
+        $this->requireCron();
+
+        // A fifth Friday in January or July can be 1281 days apart, beyond 400 days; a 4-year walk sees 227 days.
+        self::assertNull(ScheduleInterval::of(['trigger' => 'cron', 'expression' => '0 0 * 1,7 5#5'], '@app.task'));
     }
 
     public function testAHashedCronResolvesWithTheMessageAsContext(): void

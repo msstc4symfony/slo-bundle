@@ -9,7 +9,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
-use Symfony\Component\Scheduler\Trigger\CronExpressionTrigger;
+use Symfony\Component\Scheduler\RecurringMessage;
 use Symfony\Component\Scheduler\Trigger\PeriodicalTrigger;
 use Symfony\Component\Scheduler\Trigger\TriggerInterface;
 use Throwable;
@@ -29,14 +29,17 @@ final class ScheduleInterval
     // Four years plus a day, so a leap-day expression meets its matching day.
     private const WALKED_DAYS = 1462;
 
+    // The weekday calendar repeats only every 28 years.
+    private const WALKED_DAYS_BY_WEEKDAY = 10_227;
+
+    // Beyond this the interval exceeds 400 days whatever the grace, so the walk can stop.
+    private const MAX_GAP = 320 * 86_400;
+
     private const DAY = 86_400;
 
     private const MIN_GRACE = 300;
 
     private const DST_GRACE = 3600;
-
-    // RecurringMessage::cron() treats an expression as hashed by the same rule; "1#2" (nth weekday) is not hashed.
-    private const HASHED = '/(?:^|\s)#/';
 
     private function __construct()
     {
@@ -77,7 +80,7 @@ final class ScheduleInterval
     {
         $frequency = $tag['frequency'] ?? null;
         $from = $tag['from'] ?? self::REFERENCE;
-        if (($tag['until'] ?? null) !== null || !class_exists(PeriodicalTrigger::class) || !\is_int($frequency) && !\is_string($frequency) || !\is_string($from)) {
+        if (($tag['until'] ?? null) !== null || !class_exists(PeriodicalTrigger::class) || (!\is_int($frequency) && !\is_string($frequency)) || !\is_string($from)) {
             return null;
         }
 
@@ -98,13 +101,14 @@ final class ScheduleInterval
     private static function cronGap(array $tag, string $context): ?int
     {
         $expression = $tag['expression'] ?? null;
-        if (!\is_string($expression) || !class_exists(CronExpression::class) || !class_exists(CronExpressionTrigger::class)) {
+        if (!\is_string($expression) || !class_exists(CronExpression::class) || !class_exists(RecurringMessage::class)) {
             return null;
         }
 
-        $trigger = CronExpressionTrigger::fromSpec($expression, preg_match(self::HASHED, $expression) === 1 ? $context : null, 'UTC');
+        // Going through RecurringMessage resolves hashed expressions exactly as the installed Symfony line does.
+        $trigger = RecurringMessage::cron($expression, new ScheduleContext($context), 'UTC')->getTrigger();
         $day = new DateTimeImmutable(self::REFERENCE);
-        $end = $day->modify(\sprintf('+%d days', self::WALKED_DAYS));
+        $end = $day->modify(\sprintf('+%d days', self::walkedDays((string) $trigger)));
         $offsets = [];
         $previousDay = null;
         $matchingDays = 0;
@@ -123,12 +127,25 @@ final class ScheduleInterval
             if ($previousDay instanceof DateTimeImmutable) {
                 $gap = max($gap, $day->getTimestamp() + $offsets[0] - $previousDay->getTimestamp() - $offsets[\count($offsets) - 1]);
             }
+            if ($gap > self::MAX_GAP) {
+                return null;
+            }
             $previousDay = $day;
             $matchingDays++;
             $day = $day->modify('+1 day');
         }
 
         return \count($offsets) * $matchingDays < 2 ? null : self::positive($gap);
+    }
+
+    private static function walkedDays(string $expression): int
+    {
+        $fields = preg_split('/\s+/', trim($expression));
+        if ($fields === false || \count($fields) < 5) {
+            return self::WALKED_DAYS;
+        }
+
+        return \in_array($fields[4], ['*', '?'], true) && !str_contains(strtoupper($fields[2]), 'W') ? self::WALKED_DAYS : self::WALKED_DAYS_BY_WEEKDAY;
     }
 
     /**
