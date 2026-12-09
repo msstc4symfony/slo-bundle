@@ -6,6 +6,7 @@ namespace Msstc4Symfony\SloBundle\Application\Catalog\Validate;
 
 use Msstc4Symfony\SloBundle\Application\Binding\MetricBindingResolver;
 use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterSource;
 use Msstc4Symfony\SloBundle\Application\Discovery\SloDeclaration;
 use Msstc4Symfony\SloBundle\Application\Generation\BurnRatePolicy;
 use Msstc4Symfony\SloBundle\Application\Generation\GenerateRules\Action as GenerateRules;
@@ -24,20 +25,17 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
  */
 final readonly class Action
 {
-    private StoppedAfterResolver $stoppedAfter;
-
     public function __construct(
         private SloCatalogInterface $catalog,
         private CatalogDiagnosticsInterface $diagnostics,
         private RouteCatalogInterface $routes,
         private MetricBindingResolver $bindings,
+        private StoppedAfterResolver $stoppedAfter,
         private BurnRatePolicy $burnRates = new BurnRatePolicy(),
         private bool $prometheusRules = true,
         private bool $prometheusAlerts = true,
         private int $scrapeIntervalSeconds = 60,
-        ?StoppedAfterResolver $stoppedAfter = null,
     ) {
-        $this->stoppedAfter = $stoppedAfter ?? new StoppedAfterResolver($diagnostics);
     }
 
     public function __invoke(): Output
@@ -83,6 +81,8 @@ final readonly class Action
         }
 
         array_push($warnings, ...$this->syncOnlyWarnings());
+        [$stoppedAfterErrors, $stoppedAfterWarnings] = $this->stoppedAfterBelowScrapes();
+        array_push($warnings, ...$stoppedAfterWarnings);
 
         $ignored = $this->diagnostics->extras()->httpIgnoredRoutes;
         foreach ($this->catalog->all() as $definition) {
@@ -103,7 +103,7 @@ final readonly class Action
             }
         }
 
-        array_push($errors, ...$this->deadlineErrors(), ...$this->stoppedAfterErrors());
+        array_push($errors, ...$this->deadlineErrors(), ...$stoppedAfterErrors);
 
         return new Output(
             $this->sorted($errors),
@@ -136,29 +136,41 @@ final readonly class Action
     }
 
     /**
-     * With fewer than two scrapes inside the interval, a task that runs on time can still look stopped.
+     * With fewer than two scrapes inside the interval, a task that runs on time can still look stopped. A declared value
+     * is an error; a derived one only warns, the application cannot fix its schedule for the bundle.
      *
-     * @return list<non-empty-string>
+     * @return array{list<non-empty-string>, list<non-empty-string>} errors, warnings
      */
-    private function stoppedAfterErrors(): array
+    private function stoppedAfterBelowScrapes(): array
     {
         $errors = [];
+        $warnings = [];
         foreach ($this->catalog->all() as $definition) {
             foreach ($definition->points() as $point) {
-                $interval = $this->stoppedAfter->resolve($definition, $point)->value;
-                if ($interval instanceof StoppedAfter && $interval->seconds() < 2 * $this->scrapeIntervalSeconds) {
-                    $errors[] = \sprintf(
-                        'SLO %s: stoppedAfter %s of scheduled task %s is below twice the scrape interval %ds (generation.prometheus.scrape_interval_seconds); the alert would fire between two scrapes',
-                        $definition->name()->value,
-                        $interval->toString(),
-                        $point->id,
-                        $this->scrapeIntervalSeconds,
-                    );
+                $resolved = $this->stoppedAfter->resolve($definition, $point);
+                $interval = $resolved->value;
+                if (!$interval instanceof StoppedAfter || $interval->seconds() >= 2 * $this->scrapeIntervalSeconds) {
+                    continue;
+                }
+                $derived = $resolved->source === StoppedAfterSource::Derived;
+                $message = \sprintf(
+                    'SLO %s: %s stoppedAfter %s of scheduled task %s is below twice the scrape interval %ds (generation.prometheus.scrape_interval_seconds); the alert would fire between two scrapes%s',
+                    $definition->name()->value,
+                    $derived ? 'derived' : 'declared',
+                    $interval->toString(),
+                    $point->id,
+                    $this->scrapeIntervalSeconds,
+                    $derived ? '; declare stoppedAfter' : '',
+                );
+                if ($derived) {
+                    $warnings[] = $message;
+                } else {
+                    $errors[] = $message;
                 }
             }
         }
 
-        return $errors;
+        return [$errors, $warnings];
     }
 
     /**

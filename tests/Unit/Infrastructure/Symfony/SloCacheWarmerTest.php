@@ -9,6 +9,7 @@ use Msstc4Symfony\SloBundle\Application\Attribute\Latency;
 use Msstc4Symfony\SloBundle\Application\Attribute\Slo;
 use Msstc4Symfony\SloBundle\Application\Binding\MetricBindingResolver;
 use Msstc4Symfony\SloBundle\Application\Binding\RevisionResolver;
+use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
 use Msstc4Symfony\SloBundle\Application\Catalog\Validate\Action;
 use Msstc4Symfony\SloBundle\Application\Discovery\CatalogAssembler;
 use Msstc4Symfony\SloBundle\Application\Discovery\CatalogExtras;
@@ -154,7 +155,7 @@ final class SloCacheWarmerTest extends TestCase
         $logger = $this->logger();
         $store = new InMemoryRouteIndexStore();
         $warmer = new SloCacheWarmer(
-            new Action($catalog, $catalog, new InMemoryRouteCatalog(), new MetricBindingResolver(new InMemoryRouteCatalog(), $catalog, new MetricsBundleSeriesCatalog())),
+            new Action($catalog, $catalog, new InMemoryRouteCatalog(), new MetricBindingResolver(new InMemoryRouteCatalog(), $catalog, new MetricsBundleSeriesCatalog()), new StoppedAfterResolver($catalog)),
             new RouterRouteReader($router, $catalog),
             new RouteIndexBuilder(new AllFailingCatalog($catalog), new MetricBindingResolver(new InMemoryRouteCatalog(), $catalog, new MetricsBundleSeriesCatalog()), new RevisionResolver(new RevisionCalculator(), $catalog), $logger),
             $logger,
@@ -186,7 +187,7 @@ final class SloCacheWarmerTest extends TestCase
         $routes = new InMemoryRouteCatalog([new RouteInfo('create', '/create', [], 'A::create')]);
         $resolver = new MetricBindingResolver($routes, $catalog, new MetricsBundleSeriesCatalog());
         $revisions = new RevisionResolver(new RevisionCalculator(), $catalog);
-        (new SloCacheWarmer(new Action($catalog, $catalog, $routes, $resolver), new RouterRouteReader($router, $catalog), new RouteIndexBuilder($catalog, new MetricBindingResolver(new InMemoryRouteCatalog(), $catalog, new MetricsBundleSeriesCatalog()), $revisions, $this->logger()), $this->logger(), $store))->warmUp(self::CACHE_DIR);
+        (new SloCacheWarmer(new Action($catalog, $catalog, $routes, $resolver, new StoppedAfterResolver($catalog)), new RouterRouteReader($router, $catalog), new RouteIndexBuilder($catalog, new MetricBindingResolver(new InMemoryRouteCatalog(), $catalog, new MetricsBundleSeriesCatalog()), $revisions, $this->logger()), $this->logger(), $store))->warmUp(self::CACHE_DIR);
 
         $warmed = $store->written[self::CACHE_DIR] ?? null;
         self::assertNotNull($warmed);
@@ -226,7 +227,7 @@ final class SloCacheWarmerTest extends TestCase
         $routes = new InMemoryRouteCatalog();
 
         (new SloCacheWarmer(
-            new Action($catalog, $catalog, $routes, new MetricBindingResolver($routes, $catalog, new MetricsBundleSeriesCatalog())),
+            new Action($catalog, $catalog, $routes, new MetricBindingResolver($routes, $catalog, new MetricsBundleSeriesCatalog()), new StoppedAfterResolver($catalog)),
             new RouterRouteReader($router, $catalog),
             new RouteIndexBuilder($catalog, new MetricBindingResolver(new InMemoryRouteCatalog(), $diagnostics, new MetricsBundleSeriesCatalog()), new RevisionResolver(new RevisionCalculator(), $catalog), $logger),
             $logger,
@@ -260,7 +261,7 @@ final class SloCacheWarmerTest extends TestCase
         $catalog = $this->catalog();
 
         return new SloCacheWarmer(
-            new Action($catalog, $catalog, $routes, new MetricBindingResolver($routes, $catalog, new MetricsBundleSeriesCatalog())),
+            new Action($catalog, $catalog, $routes, new MetricBindingResolver($routes, $catalog, new MetricsBundleSeriesCatalog()), new StoppedAfterResolver($catalog)),
             new RouterRouteReader($router, $catalog),
             new RouteIndexBuilder($catalog, new MetricBindingResolver(new InMemoryRouteCatalog(), $catalog, new MetricsBundleSeriesCatalog()), new RevisionResolver(new RevisionCalculator(), $catalog), $logger),
             $logger,
