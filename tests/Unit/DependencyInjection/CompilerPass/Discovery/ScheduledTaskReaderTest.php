@@ -14,11 +14,14 @@ use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\CleanupTask;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
+use PHPUnit\Framework\Attributes\RequiresMethod;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Scheduler\RecurringMessage;
 
 final class ScheduledTaskReaderTest extends TestCase
 {
+    #[RequiresMethod(RecurringMessage::class, 'every')]
     public function testAPointHoldingAPercentSignGetsNoIntervalAndIsLogged(): void
     {
         $container = new ContainerBuilder();

@@ -6,10 +6,13 @@ namespace Msstc4Symfony\SloBundle\Test\Unit\DependencyInjection\CompilerPass\Dis
 
 use Cron\CronExpression;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\ScheduleInterval;
+use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\Discovery\TaskMessageContext;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use Override;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Scheduler\RecurringMessage;
 
 final class ScheduleIntervalTest extends TestCase
 {
@@ -40,11 +43,15 @@ final class ScheduleIntervalTest extends TestCase
     #[DataProvider('frequencies')]
     public function testAPeriodicTaskWaitsOneFrequencyPlusGrace(int|string $frequency, string $expected): void
     {
+        $this->requireScheduler();
+
         self::assertSame($expected, $this->interval(['trigger' => 'every', 'frequency' => $frequency]));
     }
 
     public function testAMonthlyPeriodicTaskWaitsTheLongestMonth(): void
     {
+        $this->requireScheduler();
+
         $interval = ScheduleInterval::of(['trigger' => 'every', 'frequency' => '1 month'], '@app.task');
 
         self::assertInstanceOf(StoppedAfter::class, $interval);
@@ -58,11 +65,15 @@ final class ScheduleIntervalTest extends TestCase
 
     public function testAPeriodicTaskStartingLaterKeepsItsFrequency(): void
     {
+        $this->requireScheduler();
+
         self::assertSame('75m', $this->interval(['trigger' => 'every', 'frequency' => 3600, 'from' => '2027-06-01T00:00:00Z']));
     }
 
     public function testJitterIsAdded(): void
     {
+        $this->requireScheduler();
+
         self::assertSame('76m', $this->interval(['trigger' => 'every', 'frequency' => 3600, 'jitter' => 60]));
     }
 
@@ -114,6 +125,7 @@ final class ScheduleIntervalTest extends TestCase
 
     public function testAPeriodicTaskIgnoresTheDefaultTimezone(): void
     {
+        $this->requireScheduler();
         date_default_timezone_set('Europe/Berlin');
 
         self::assertSame('6m', $this->interval(['trigger' => 'every', 'frequency' => 15]));
@@ -160,6 +172,17 @@ final class ScheduleIntervalTest extends TestCase
         self::assertSame('30h', $this->interval(['trigger' => 'cron', 'expression' => '#midnight']));
     }
 
+    public function testWithoutTheSchedulerNoIntervalIsDerived(): void
+    {
+        if (class_exists(RecurringMessage::class)) {
+            self::markTestSkipped('symfony/scheduler is installed.');
+        }
+
+        self::assertNull(ScheduleInterval::of(['trigger' => 'every', 'frequency' => 60], '@app.task'));
+        self::assertNull(ScheduleInterval::of(['trigger' => 'cron', 'expression' => '0 3 * * *'], '@app.task'));
+        self::assertNull(TaskMessageContext::of(new ContainerBuilder(), 'app.task', ['trigger' => 'cron', 'expression' => '#midnight']));
+    }
+
     public function testAnUnparsableCronHasNoInterval(): void
     {
         $this->requireCron();
@@ -175,8 +198,16 @@ final class ScheduleIntervalTest extends TestCase
         return ScheduleInterval::of($tag, '@app.task')?->toString();
     }
 
+    private function requireScheduler(): void
+    {
+        if (!class_exists(RecurringMessage::class)) {
+            self::markTestSkipped('symfony/scheduler is not installed.');
+        }
+    }
+
     private function requireCron(): void
     {
+        $this->requireScheduler();
         if (!class_exists(CronExpression::class)) {
             self::markTestSkipped('dragonmantank/cron-expression is not installed.');
         }

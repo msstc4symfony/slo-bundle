@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Msstc4Symfony\SloBundle\Test\Integration\DependencyInjection;
 
 use Closure;
+use Cron\CronExpression;
 use Msstc4Symfony\SloBundle\DependencyInjection\CompilerPass\CollectSloDefinitionsPass;
 use Msstc4Symfony\SloBundle\Domain\Entity\SloDefinition;
 use Msstc4Symfony\SloBundle\Domain\Enum\ObjectiveKind;
@@ -21,9 +22,11 @@ use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\NamelessCommand;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\ReportTasks;
 use Msstc4Symfony\SloBundle\Test\Fixtures\Scheduler\SyncPartnersCommand;
 use Msstc4Symfony\SloBundle\Test\Integration\TestContainer;
+use PHPUnit\Framework\Attributes\RequiresMethod;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Scheduler\RecurringMessage;
 
 /**
  * Hand-made scheduler.task tags: the shape FrameworkBundle's autoconfiguration gives them, without the Scheduler package.
@@ -150,6 +153,8 @@ final class ScheduledTaskDiscoveryTest extends TestCase
         self::assertSame([], $catalog->all());
     }
 
+    #[RequiresMethod(RecurringMessage::class, 'cron')]
+    #[RequiresMethod(CronExpression::class, 'getExpression')]
     public function testDerivedIntervalsKeepTheSmallestPerPoint(): void
     {
         $catalog = $this->catalog(static function (ContainerBuilder $container): void {
@@ -163,6 +168,7 @@ final class ScheduledTaskDiscoveryTest extends TestCase
         self::assertSame(['app.reports::daily' => 75], $catalog->extras()->scheduledTaskIntervals);
     }
 
+    #[RequiresMethod(RecurringMessage::class, 'every')]
     public function testOnlyTasksOfAnSloWithoutDeclaredIntervalAreDerived(): void
     {
         $container = TestContainer::compile([], static function (ContainerBuilder $container): void {
@@ -184,6 +190,8 @@ final class ScheduledTaskDiscoveryTest extends TestCase
         self::assertSame([], $this->stoppedAfterLog($container));
     }
 
+    #[RequiresMethod(RecurringMessage::class, 'cron')]
+    #[RequiresMethod(CronExpression::class, 'getExpression')]
     public function testHashedCronTasksOfCommandsAndServicesAreDerived(): void
     {
         $catalog = $this->catalog(static function (ContainerBuilder $container): void {

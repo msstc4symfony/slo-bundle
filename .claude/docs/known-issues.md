@@ -563,10 +563,23 @@
 - Intervals are derived only for points of an assembled SLO whose `stoppedAfter()` is null
   (`CollectSloDefinitionsPass` derives after `CatalogAssembler::assemble()`, then rebuilds `CatalogContents` with
   `CatalogExtras::withScheduledTaskIntervals()`); unmonitored tasks get neither an interval nor a log line.
-- Hashed cron context = `TaskMessageContext::of()`: `RunCommandMessage` input / `ServiceCallMessage` string, wrapped in
-  `RedispatchMessage` when the tag has `transports` — `RecurringMessage::cron()` unwraps only `Envelope`, so the
-  redispatch wrapper's string (`<message> via <transports>`) is what Symfony hashes. Pinned by
-  `HashedCronContextTest` against the triggers `AddScheduleMessengerPass` compiled.
+- Hashed cron context = `TaskMessageContext::of($container, $serviceId, $tag)`: runs the installed
+  `AddScheduleMessengerPass` on a scratch `ContainerBuilder` (the service definition with only this tag, schedule
+  `slo_context`, the real parameter bag), instantiates the `$message` definition of the resulting `RecurringMessage`
+  and returns its string; null without symfony/scheduler or when the pass throws (then `ScheduleInterval` hashes with a
+  non-Stringable stand-in, so `RecurringMessage::cron()` rejects a hashed expression → no interval). Warnings of the
+  pass are swallowed there (the real pass emits them anyway). `RecurringMessage::cron()` unwraps only `Envelope`
+  (8.1; 7.4.0 unwraps nothing), so the redispatch wrapper's string (`<message> via <transports>`) is what Symfony
+  hashes. Pinned by `HashedCronContextTest` against the triggers `AddScheduleMessengerPass` compiled.
+- 1.6.0 re-implemented the pass and broke the CI lowest-deps cell (scheduler 7.4.0): the pass differs per release.
+  7.4.0 builds `"$name {$tag['arguments']}"` (array arguments → `"app:x Array"` + a warning), names the command
+  from `#[AsCommand]`/`getDefaultName()` only; later 7.4.x uses `ArrayInput` for arrays, the tag's `command` attribute,
+  and throws on an unresolvable name; 8.1 also matches method-level `console.command` tags. Never mirror the pass by
+  hand — run it (fixed in 1.6.1).
+- The "PHPUnit without optional libraries" CI job installs `composer.json` (no symfony/scheduler, messenger, but with
+  dragonmantank/cron-expression): every test that expects a derived interval needs the scheduler guard
+  (`requireScheduler()` in `ScheduleIntervalTest`, `#[RequiresMethod(RecurringMessage::class, ...)]` elsewhere).
+  Reproduce: `COMPOSER=composer.json composer update` in a scratch worktree.
 - `slo:validate`: a declared stoppedAfter below 2 × scrape interval is an error, a derived one only a warning (the app
   cannot fix its schedule for the bundle; the message says `declare stoppedAfter`).
 - A scrape outage longer than Prometheus staleness (5m) empties `max(<gauge>)`: the `stale` rule resolves and the

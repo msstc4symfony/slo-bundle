@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-09
+
+### Fixed
+
+- Derived stopped-after interval of a hashed cron (`#midnight`, `#daily`...) task: the message string it is hashed with is
+  now built by the installed `AddScheduleMessengerPass` of symfony/scheduler, not re-implemented. Symfony 7.4.0 turns
+  array `arguments` of a command task into `Array` and resolves command names differently than later 7.4.x and 8.x
+  releases, so the derived schedule could differ from the one that runs.
+- Tests that derive an interval skip themselves when symfony/scheduler is not installed.
+
 ## [1.6.0] - 2026-12-09
 
 ### Added
@@ -353,7 +363,8 @@
 - README: cleaning the series of retired revisions from the Redis storage; Messenger latency uses dedicated counters
   when the message short name is shared.
 
-[Unreleased]: https://github.com/msstc4symfony/slo-bundle/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/msstc4symfony/slo-bundle/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/msstc4symfony/slo-bundle/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/msstc4symfony/slo-bundle/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/msstc4symfony/slo-bundle/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/msstc4symfony/slo-bundle/compare/v1.4.0...v1.4.1
