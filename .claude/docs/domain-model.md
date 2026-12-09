@@ -30,6 +30,9 @@
 - Точки на компиляции: HTTP — `http_route:Class::method` (маршрут привязывается позже, Task 6), Messenger —
   `messenger_message:<FQCN сообщения>` (SLO на handler = SLO на envelope сообщения), тег — `<type>:<id>` из атрибутов
   тега, операция — `operation:<name>` (имя операции = имя SLO, strategy всегда dedicated).
+- Точка `scheduled_task` (1.7): три формы id — `<service id>::<method>`, `command:<name>`, `message:<FQCN>` (`ScheduledTaskPoint::MESSAGE_PREFIX`;
+  метка `task="message:App\\Message\\X"`). `message:` — только для сообщений с `#[ScheduledTask]`; интервал для них не выводится
+  (`StoppedAfterSource::None` → предупреждение `slo:validate`, `none (declare stoppedAfter)` в `slo:list`).
 - `HandlerInfo::$async` («handler читает worker») влияет только на `slo:validate` (WARNING про sync-only SLO) и
   `slo:coverage` (`unsupported`); в ревизию, правила и дашборды не входит. Правило — `integrations.md` (rc.4).
 - Классовый `#[Slo]`/`#[IgnoreMonitoring]`: у invokable-контроллера — только `__invoke` (класс и `__invoke` — одна цель,

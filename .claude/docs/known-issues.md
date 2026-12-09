@@ -612,3 +612,6 @@
   fixtures a series label needs `\\` inside single-quoted YAML; alert `exp_labels` take the raw value. Guarded by
   `tests/Fixtures/Promtool/message-task.test.yml` (decoys differing only in backslashes) and
   `RuleGroupsBuilderTest::testAMessageTaskLabelKeepsItsBackslashesInEveryGeneratedRule`.
+- `#[ScheduledTask]` (1.7) public-facing notes live in README "Hand-built schedules"; switching an existing messenger SLO to a
+  task changes its point id/objectives (deadline required), so `slo:generate --check` drifts. `RunCommandMessage` in a hand-built
+  schedule is already the 1.5 `command:<name>` point; `ServiceCallMessage` of a service without `scheduler.task` tag is not measured.

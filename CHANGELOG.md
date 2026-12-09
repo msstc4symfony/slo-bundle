@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-09
+
+### Added
+
+- Attribute `#[ScheduledTask]` on the message class of a hand-built schedule (`RecurringMessage` in a schedule
+  provider): the message is measured as the scheduled-task point `message:<FQCN>` and its `#[Slo]` handler gets the
+  run metrics, the alert `SloScheduledTaskNotRunning` and the Scheduled Tasks dashboard.
+  - Every handling of a marked message is a run, a manual dispatch included; failure-transport replays and
+    subclasses are not. An interface or abstract class carrying the attribute is a compilation error.
+  - A marked message without `#[Slo]` and `#[IgnoreMonitoring]` counts as uncovered in `slo:coverage`.
+- `slo:validate` warns about a marked task without `stoppedAfter` (the interval of a hand-built schedule is never
+  derived; `slo:list` shows `none (declare stoppedAfter)`) and hints at a handler bound with
+  `fromTransport: 'scheduler_<name>'` whose SLO message is not marked.
+- README section "Hand-built schedules".
+
+### Changed
+
+- Scheduled-task measurement works with Messenger alone, without `symfony/scheduler`: the run middlewares are
+  registered whenever Messenger is installed (one `isset` and two `instanceof` checks per dispatch).
+- Switching an existing Messenger SLO to a task changes its point id and objectives (a `deadline` or a latency
+  objective is required): regenerate the rules.
+
 ## [1.6.1] - 2026-12-09
 
 ### Fixed

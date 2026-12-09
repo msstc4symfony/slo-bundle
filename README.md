@@ -138,11 +138,8 @@ Events come from the metrics-bundle measurement observers, with the duration met
   unrouted message still looks synchronous), and a producer that targets a transport only through `#[AsMessage]` on
   messages it does not handle or a `TransportNamesStamp` (the transport looks receive-only, so the app's unrouted
   handlers look worker-consumed). For both, bind the handler with `#[AsMessageHandler(fromTransport: '<transport>')]`
-  or add an explicit `routing` entry. Hand-built schedules (`RecurringMessage` in a schedule provider) are not
-  detected either: the schedule is built at runtime, so such a message is not recognised as worker-consumed through
-  its `scheduler_<name>` transport, which a separate `messenger:consume scheduler_<name>` worker reads; its
-  classification falls back to the routing and receive-only rules above. Bind its handler with
-  `#[AsMessageHandler(fromTransport: 'scheduler_<name>')]`. Tasks declared with `#[AsCronTask]` / `#[AsPeriodicTask]`
+  or add an explicit `routing` entry. A message of a hand-built schedule is measured as a scheduled task once it
+  is marked, see [Hand-built schedules](#hand-built-schedules-scheduledtask). Tasks declared with `#[AsCronTask]` / `#[AsPeriodicTask]`
   are supported directly, see the next bullet. `#[Slo]` on a handler is an SLO on the envelope of its
   message; a message with several handlers gets a validation warning. The handler must take a concrete message class:
   events are matched by the dispatched message's class, so `#[Slo]` on a handler of an interface or abstract class is a
@@ -196,6 +193,44 @@ Events come from the metrics-bundle measurement observers, with the duration met
   - Short CLI processes need a metrics storage shared across processes (Redis): with an in-memory storage their
     counters die with the process.
 - Logic actions: through the [`slo-bridge-logic`](https://github.com/msstc4symfony/slo-bridge-logic) package, see [Bridges](#bridges-and-measurement-points).
+
+### Hand-built schedules: `#[ScheduledTask]`
+
+A schedule built in code (`#[AsSchedule]` and a `ScheduleProviderInterface` yielding
+`RecurringMessage::every('1 day', new SyncPrices())`) cannot be read at compile time. Mark the message class with
+`#[ScheduledTask]` and keep `#[Slo]` on its handler:
+
+```php
+use Msstc4Symfony\SloBundle\Application\Attribute\ScheduledTask;
+use Msstc4Symfony\SloBundle\Application\Attribute\Slo;
+use Msstc4Symfony\SloBundle\Application\Attribute\Availability;
+
+#[ScheduledTask]
+final readonly class SyncPrices {}
+
+#[AsMessageHandler]
+final class SyncPricesHandler
+{
+    #[Slo(name: 'prices.sync', objectives: [new Availability(99)], deadline: '10m', stoppedAfter: '25h')]
+    public function __invoke(SyncPrices $message): void {}
+}
+```
+
+- The point is `scheduled_task` with id `message:<FQCN>` (label `task="message:App\Message\SyncPrices"`), instead of the
+  `messenger_message` point. Marking is opt-in: unmarked messages keep their `messenger_message` point.
+- Switching an existing Messenger SLO to a task changes its point id and objectives: scheduled-task SLOs need a
+  `deadline` or a latency objective, so add `deadline`. Regenerate the rules.
+- The interval is never derived for these tasks: declare `stoppedAfter`. `slo:validate` warns when it is missing and
+  `slo:list` shows `none (declare stoppedAfter)`. `slo:validate` also hints for a handler bound with
+  `fromTransport: 'scheduler_<name>'` whose SLO message is not marked.
+- Every handling of a marked message is a run, a manual dispatch included. A replay from a failure transport is not.
+  The match is on the exact class: subclasses are no runs. An interface or abstract class carrying the attribute is a
+  compilation error.
+- A marked message with neither `#[Slo]` nor `#[IgnoreMonitoring]` is uncovered in `slo:coverage`, like a command task.
+- Works with Messenger alone (no `symfony/scheduler`). The run middlewares are now registered whenever Messenger is
+  installed: one `isset` and two `instanceof` checks per dispatch.
+- `RunCommandMessage` in a hand-built schedule already measures the console point `command:<name>`; a
+  `ServiceCallMessage` of a service without a `scheduler.task` tag is not measured.
 
 ## Classification of events
 
@@ -530,7 +565,7 @@ few public methods of the types below that carry `@internal` (helpers of discove
 
 | Part | Contents |
 |------|----------|
-| Attributes | `Application\Attribute\*` (`Slo`, `Availability`, `Latency`, `Combined`, `IgnoreMonitoring`, `ObjectiveAttributeInterface`) |
+| Attributes | `Application\Attribute\*` (`Slo`, `Availability`, `Latency`, `Combined`, `IgnoreMonitoring`, `ScheduledTask`, `ObjectiveAttributeInterface`) |
 | Operations | `Application\Port\OperationMonitorInterface`, `Application\Port\OperationHandleInterface`, `Application\Port\ExpectedFailureClassifierInterface` |
 | Bridges | `Application\Discovery\PointTag`, `Application\Port\EventRecorderInterface` (a public service, inject it), `Application\Evaluation\RecordEvent\Input` |
 | Catalog | `Domain\Repository\SloCatalogInterface`, `Domain\Entity\SloDefinition` |
@@ -569,6 +604,11 @@ few public methods of the types below that carry `@internal` (helpers of discove
     reports drift). Add `stoppedAfter: false` where the alert is unwanted.
   - The compiled catalog format is 5: clear the cache on upgrade.
   - `RuleFileBuilderInterface::alertRules()` gained an optional parameter; implement it if you replace the builder.
+- 1.7 adds `#[ScheduledTask]` for messages of hand-built schedules. Nothing changes until you mark a message.
+  - A marked message moves from the `messenger_message` point to `scheduled_task` `message:<FQCN>`: its SLO changes
+    point id and objectives (add `deadline` or a latency objective, declare `stoppedAfter`), so regenerate the rules,
+    dashboards and Alertmanager file (`slo:generate --check` reports drift).
+  - The run middlewares are registered whenever Messenger is installed, not only with `symfony/scheduler`.
 - metrics-bundle 2.3.0 is the minimum; with an older metrics-bundle the container does not compile.
 - A change of event semantics (threshold, classification, point type) changes the `revision`; the SLI of the new
   revision warms up for one window while the generated rules ignore the old one. Regenerate and commit the rules
