@@ -4,11 +4,18 @@ declare(strict_types=1);
 
 namespace Msstc4Symfony\SloBundle\Test\Unit\Application\Generation\GenerateDashboards;
 
+use Msstc4Symfony\SloBundle\Application\Attribute\Availability;
+use Msstc4Symfony\SloBundle\Application\Attribute\Slo;
 use Msstc4Symfony\SloBundle\Application\Catalog\StoppedAfterResolver;
+use Msstc4Symfony\SloBundle\Application\Discovery\CatalogAssembler;
+use Msstc4Symfony\SloBundle\Application\Discovery\CatalogExtras;
 use Msstc4Symfony\SloBundle\Application\Generation\GenerateDashboards\Input;
 use Msstc4Symfony\SloBundle\Application\Generation\GeneratedFile;
 use Msstc4Symfony\SloBundle\Application\Generation\Selector;
+use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Infrastructure\Grafana\GrafanaFileBuilder;
+use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
 use Msstc4Symfony\SloBundle\Test\Unit\Application\Generation\GenerationFixture;
 use PHPUnit\Framework\TestCase;
 
@@ -118,7 +125,7 @@ final class ActionTest extends TestCase
             $table->column('targets', 'expr'),
         );
         self::assertSame([true], $table->column('targets', 'instant'));
-        self::assertSame(['merge', 'organize'], $table->column('transformations', 'id'));
+        self::assertSame(['merge', 'organize', 'sortBy'], $table->column('transformations', 'id'));
         self::assertSame('s', $table->get('fieldConfig.defaults.unit'));
     }
 
@@ -137,8 +144,25 @@ final class ActionTest extends TestCase
             $table->column('targets', 'expr'),
         );
         self::assertSame(['A', 'B'], $table->column('targets', 'refId'));
-        self::assertSame(['merge', 'organize'], $table->column('transformations', 'id'));
+        self::assertSame(['merge', 'organize', 'sortBy'], $table->column('transformations', 'id'));
         self::assertSame('Stopped after', $table->get('transformations.1.options.renameByName.Value #B'));
+        self::assertSame([['field' => 'task']], $table->get('transformations.2.options.sort'));
+    }
+
+    public function testATaskInSeveralSlosShowsItsSmallestStoppedAfterInterval(): void
+    {
+        $catalog = CatalogFixture::build(
+            static function (CatalogAssembler $assembler): void {
+                $point = PointId::of(PointType::ScheduledTask, 'command:app:export');
+                $assembler->declare($point, new Slo('export.fast', [new Availability(99)], window: '3d', deadline: '10m', stoppedAfter: '2h'));
+                $assembler->declare($point, new Slo('export.slow', [new Availability(99)], window: '3d', deadline: '10m', stoppedAfter: '1d'));
+            },
+            new CatalogExtras(scheduledTasks: ['command:app:export']),
+        );
+        $output = GenerationFixture::dashboardsAction($catalog)(GenerationFixture::dashboardsInput());
+        $table = $this->sinceLastStart(JsonView::decode($this->file($output->files->files, 'grafana/dashboards/slo-scheduled-tasks.json')));
+
+        self::assertSame('label_replace(vector(7200), "task", "command:app:export", "", "")', $table->get('targets.1.expr'));
     }
 
     public function testEveryQueryPanelDeclaresNoValue(): void

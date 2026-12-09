@@ -86,8 +86,9 @@ final readonly class ScheduledTasks implements DashboardInterface
             foreach ($bound->definition->points() as $point) {
                 $tasks[$point->id] = true;
                 $value = $this->stoppedAfter->resolve($bound->definition, $point)->value;
+                // The alert with the smallest interval fires first.
                 if ($value instanceof StoppedAfter) {
-                    $intervals[$point->id] = $value->seconds();
+                    $intervals[$point->id] = min($intervals[$point->id] ?? $value->seconds(), $value->seconds());
                 }
             }
         }
@@ -115,6 +116,7 @@ final readonly class ScheduledTasks implements DashboardInterface
                 'excludeByName' => ['Time' => true],
                 'renameByName' => ['Value' => 'Since last start', 'Value #A' => 'Since last start', 'Value #B' => 'Stopped after'],
             ]],
+            ['id' => 'sortBy', 'options' => ['sort' => [['field' => 'task']]]],
         ], width: 12, height: 8);
     }
 }

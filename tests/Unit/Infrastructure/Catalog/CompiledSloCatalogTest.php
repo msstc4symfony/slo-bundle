@@ -135,7 +135,7 @@ final class CompiledSloCatalogTest extends TestCase
             return $definition;
         }, $stale['definitions']);
         unset($stale['extras']['scheduled_tasks']);
-        // Reason: a format 3 dump lacks the format 4 deadline_ms and scheduled_tasks, it does not match CatalogShape on purpose.
+        // Reason: a format 3 dump lacks the later deadline_ms, stopped_after_minutes and scheduled_tasks, it does not match CatalogShape on purpose.
         // @phpstan-ignore argument.type
         $staleCatalog = new CompiledSloCatalog($stale, new RecordingLogger());
         self::assertNull($staleCatalog->metricBuckets('logic_action_duration_histogram_seconds'));

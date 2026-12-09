@@ -57,8 +57,10 @@ final class ConsoleSloKernelTest extends KernelTestCase
         $before = microtime(true);
         $this->runConsole('app:close-day');
 
-        preg_match('/^symfony_slo_scheduled_task_last_started_timestamp_seconds\{application="test",component="test",task="command:app:close-day"\} (\S+)$/m', $this->export(), $m);
-        $value = (float) ($m[1] ?? 0);
+        if (preg_match('/^symfony_slo_scheduled_task_last_started_timestamp_seconds\{application="test",component="test",task="command:app:close-day"\} (\S+)$/m', $this->export(), $m) !== 1) {
+            self::fail('The last-started gauge of command:app:close-day is not exported.');
+        }
+        $value = (float) $m[1];
         self::assertGreaterThanOrEqual(floor($before), $value);
         self::assertLessThanOrEqual(microtime(true) + 1, $value);
     }

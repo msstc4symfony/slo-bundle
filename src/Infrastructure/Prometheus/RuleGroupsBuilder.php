@@ -94,7 +94,7 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
             $notRunning[$task->slo->value] = [...$notRunning[$task->slo->value] ?? [], ...$this->notRunning($task, $selector)];
         }
 
-        return $this->document($objectives, function (BoundObjective $objective) use ($selector, $noEventsAlertHours, &$notRunning): array {
+        return $this->document($objectives, function (BoundObjective $objective) use ($selector, $noEventsAlertHours): array {
             $target = $objective->objective->target;
             $windows = $this->burnRates->windows($objective->definition->window(), $target);
             $rules = [];
@@ -113,20 +113,18 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
             if ($noEventsAlertHours !== null) {
                 $rules[] = $this->alert(AlertNames::NO_EVENTS, $this->promQl->noEvents($selector, $objective, $noEventsAlertHours), $objective, $selector->application, BurnRateSeverity::Ticket, \sprintf('recorded no events in %dh', $noEventsAlertHours));
             }
-            // Per SLO, not per objective: the first objective of the SLO takes them.
-            $name = $objective->definition->name()->value;
-            $stopped = $notRunning[$name] ?? [];
-            unset($notRunning[$name]);
 
-            return [self::FAST => $rules, self::NOT_RUNNING => $stopped];
-        });
+            return [self::FAST => $rules];
+        }, $notRunning);
     }
 
     /**
      * @param list<BoundObjective> $objectives sorted by SLO name
-     * @param Closure(BoundObjective): array<self::FAST|self::SLOW|self::NOT_RUNNING, list<RuleShape>> $rules
+     * @param Closure(BoundObjective): array<self::FAST|self::SLOW, list<RuleShape>> $rules
+     * @param array<string, list<RuleShape>> $notRunning SLO name => its stopped-task rules; kept only for SLOs among
+     *                                                   the objectives
      */
-    private function document(array $objectives, Closure $rules): string
+    private function document(array $objectives, Closure $rules, array $notRunning = []): string
     {
         $bySlo = [];
         foreach ($objectives as $objective) {
@@ -134,6 +132,7 @@ final readonly class RuleGroupsBuilder implements RuleFileBuilderInterface
             foreach ($rules($objective) as $key => $groupRules) {
                 $bySlo[$name][$key] = [...$bySlo[$name][$key] ?? [], ...$groupRules];
             }
+            $bySlo[$name][self::NOT_RUNNING] = $notRunning[$name] ?? [];
         }
 
         $groups = [];

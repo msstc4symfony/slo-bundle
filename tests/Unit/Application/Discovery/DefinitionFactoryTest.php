@@ -107,6 +107,12 @@ final class DefinitionFactoryTest extends TestCase
         self::assertSame(['operation:x: SLO "x": stoppedAfter applies to scheduled_task points only.'], $this->errors->messages());
     }
 
+    public function testStoppedAfterFalseOnAnotherPointTypeIsAnError(): void
+    {
+        self::assertNull($this->factory()->fromAttribute(new Slo('x', [new Availability(99)], stoppedAfter: false), PointId::of(PointType::Operation, 'x'), $this->errors));
+        self::assertSame(['operation:x: SLO "x": stoppedAfter applies to scheduled_task points only.'], $this->errors->messages());
+    }
+
     public function testDeadlineOnAnotherPointTypeIsAnError(): void
     {
         self::assertNull($this->factory()->fromAttribute(new Slo('t', [new Availability(99)], deadline: '10m'), PointId::of(PointType::HttpRoute, 'App::create'), $this->errors));

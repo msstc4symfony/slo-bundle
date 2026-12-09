@@ -259,6 +259,16 @@
                             "Value #B": "Stopped after"
                         }
                     }
+                },
+                {
+                    "id": "sortBy",
+                    "options": {
+                        "sort": [
+                            {
+                                "field": "task"
+                            }
+                        ]
+                    }
                 }
             ],
             "type": "table"

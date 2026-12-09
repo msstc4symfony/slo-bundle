@@ -45,6 +45,8 @@ final class StoppedAfterTest extends TestCase
     {
         yield '401d' => ['401d', '/^Invalid stoppedAfter "401d": from 1m to 400d\.$/'];
         yield '0m' => ['0m', '/^Invalid stoppedAfter "0m": from 1m to 400d\.$/'];
+        yield '0h' => ['0h', '/^Invalid stoppedAfter "0h": from 1m to 400d\.$/'];
+        yield '0d' => ['0d', '/^Invalid stoppedAfter "0d": from 1m to 400d\.$/'];
         yield 'seconds' => ['90s', '/^Invalid stoppedAfter "90s": expected <int>m, <int>h or <int>d\.$/'];
         yield 'decimal' => ['1.5h', '/expected <int>m, <int>h or <int>d\.$/'];
         yield 'empty' => ['', '/^Invalid stoppedAfter "": expected /'];

@@ -21,9 +21,10 @@ final class MetricsScheduledTaskRunWriterTest extends TestCase
 
         $this->writer($recorder)->started(PointId::of(PointType::ScheduledTask, 'app.cleanup::__invoke'));
 
-        self::assertSame('increment', $recorder->calls[0][0]);
-        self::assertSame(SloMetric::SCHEDULED_TASK_STARTED, $recorder->calls[0][1]);
-        self::assertSame(['app.cleanup::__invoke'], $recorder->calls[0][3]);
+        self::assertSame([
+            ['increment', SloMetric::SCHEDULED_TASK_STARTED, null, ['app.cleanup::__invoke']],
+            ['set', SloMetric::SCHEDULED_TASK_LAST_STARTED, 1796810400.5, ['app.cleanup::__invoke']],
+        ], $recorder->calls);
     }
 
     public function testStartedRecordsTheStartTime(): void
