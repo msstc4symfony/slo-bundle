@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Msstc4Symfony\SloBundle\Test\Unit\Domain\Entity;
 
 use InvalidArgumentException;
+use Msstc4Symfony\SloBundle\Application\Binding\RevisionResolver;
 use Msstc4Symfony\SloBundle\Domain\Entity\SloDefinition;
 use Msstc4Symfony\SloBundle\Domain\Enum\ObjectiveKind;
 use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\Enum\StrategyPreference;
+use Msstc4Symfony\SloBundle\Domain\Service\RevisionCalculator;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Classification;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Deadline;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\LatencyThreshold;
@@ -16,8 +18,10 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\Objective;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\SloName;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\StatusSet;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Target;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Window;
+use Msstc4Symfony\SloBundle\Test\Unit\Application\Catalog\CatalogFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -165,6 +169,47 @@ final class SloDefinitionTest extends TestCase
         self::assertFalse($this->definition()->countsAsUnfinished(1000.0));
     }
 
+    public function testStoppedAfterIsRejectedOffScheduledTasks(): void
+    {
+        $this->expectExceptionObject(new InvalidArgumentException('SLO "payment": stoppedAfter applies to scheduled_task points only.'));
+
+        $this->definition(stoppedAfter: StoppedAfter::fromString('2h'));
+    }
+
+    public function testStoppedAfterDoesNotChangeTheRevision(): void
+    {
+        $catalog = CatalogFixture::build(static function (): void {
+        });
+        $resolver = new RevisionResolver(new RevisionCalculator(), $catalog);
+        $none = $this->task([$this->availability()], Deadline::fromString('5m'));
+
+        foreach ([StoppedAfter::fromString('2h'), false] as $stoppedAfter) {
+            $other = $this->task([$this->availability()], Deadline::fromString('5m'), $stoppedAfter);
+            self::assertEquals($resolver->revision($none, ObjectiveKind::Availability), $resolver->revision($other, ObjectiveKind::Availability));
+        }
+    }
+
+    public function testDifferentStoppedAfterOnOneSloNameIsAConflict(): void
+    {
+        $two = $this->task([$this->availability()], Deadline::fromString('5m'), StoppedAfter::fromString('2h'));
+
+        self::assertTrue($two->sameSemanticsAs($this->task([$this->availability()], Deadline::fromString('5m'), StoppedAfter::fromString('120m'))));
+        self::assertFalse($two->sameSemanticsAs($this->task([$this->availability()], Deadline::fromString('5m'), StoppedAfter::fromString('3h'))));
+        self::assertFalse($two->sameSemanticsAs($this->task([$this->availability()], Deadline::fromString('5m'))));
+        self::assertFalse($two->sameSemanticsAs($this->task([$this->availability()], Deadline::fromString('5m'), false)));
+    }
+
+    public function testWithPointAndWithWindowKeepStoppedAfter(): void
+    {
+        $task = $this->task([$this->availability()], Deadline::fromString('5m'), StoppedAfter::fromString('2h'));
+        $off = $this->task([$this->availability()], Deadline::fromString('5m'), false);
+
+        self::assertEquals(StoppedAfter::fromMinutes(120), $task->withPoint(PointId::of(PointType::ScheduledTask, 'b'))->stoppedAfter());
+        self::assertEquals(StoppedAfter::fromMinutes(120), $task->withWindow(Window::fromString('7d'))->stoppedAfter());
+        self::assertFalse($off->withPoint(PointId::of(PointType::ScheduledTask, 'b'))->stoppedAfter());
+        self::assertFalse($off->withWindow(Window::fromString('7d'))->stoppedAfter());
+    }
+
     public function testWithPointAndWithWindowKeepTheDeadline(): void
     {
         $task = $this->task([$this->availability()], Deadline::fromString('5m'));
@@ -232,13 +277,14 @@ final class SloDefinitionTest extends TestCase
     /**
      * @param non-empty-list<Objective> $objectives
      */
-    private function task(array $objectives, ?Deadline $deadline = null): SloDefinition
+    private function task(array $objectives, ?Deadline $deadline = null, StoppedAfter|false|null $stoppedAfter = null): SloDefinition
     {
         return $this->definition(
             pointType: PointType::ScheduledTask,
             points: [PointId::of(PointType::ScheduledTask, 'a')],
             objectives: $objectives,
             deadline: $deadline,
+            stoppedAfter: $stoppedAfter,
         );
     }
 
@@ -283,6 +329,7 @@ final class SloDefinitionTest extends TestCase
         ?Classification $classification = null,
         StrategyPreference $strategy = StrategyPreference::Auto,
         ?Deadline $deadline = null,
+        StoppedAfter|false|null $stoppedAfter = null,
     ): SloDefinition {
         return new SloDefinition(
             SloName::fromString($name),
@@ -293,6 +340,7 @@ final class SloDefinitionTest extends TestCase
             $classification ?? Classification::defaults(),
             $strategy,
             $deadline,
+            $stoppedAfter,
         );
     }
 }

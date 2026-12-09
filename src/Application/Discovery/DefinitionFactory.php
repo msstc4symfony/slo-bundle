@@ -19,6 +19,7 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\Objective;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\SloName;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\StatusSet;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Target;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Window;
 
@@ -62,6 +63,7 @@ final readonly class DefinitionFactory
         $objectives = $this->objectives($slo, $point->type, $fail, $option);
         $classification = $this->classification($slo, $point->type, $fail, $option);
         $deadline = $this->deadline($slo, $point->type, $fail, $option);
+        $stoppedAfter = $this->stoppedAfter($slo, $point->type, $fail, $option);
 
         if ($failed || !$name instanceof SloName || !$window instanceof Window || !$classification instanceof Classification) {
             return null;
@@ -73,7 +75,7 @@ final readonly class DefinitionFactory
         }
 
         return $this->attempt(
-            static fn (): SloDefinition => new SloDefinition($name, $point->type, [$point], $objectives, $window, $classification, $slo->strategy, $deadline),
+            static fn (): SloDefinition => new SloDefinition($name, $point->type, [$point], $objectives, $window, $classification, $slo->strategy, $deadline, $stoppedAfter),
             $fail,
         );
     }
@@ -104,6 +106,30 @@ final readonly class DefinitionFactory
         $deadline = $this->attempt(static fn (): Deadline => Deadline::fromString($declared), $fail);
 
         return $deadline instanceof Deadline ? $deadline : null;
+    }
+
+    /**
+     * @param Closure(string): void $fail
+     * @param Closure(string): void $option
+     */
+    private function stoppedAfter(Slo $slo, PointType $type, Closure $fail, Closure $option): StoppedAfter|false|null
+    {
+        if ($type !== PointType::ScheduledTask) {
+            if ($slo->stoppedAfter !== null) {
+                $option('stoppedAfter applies to scheduled_task points only.');
+            }
+
+            return null;
+        }
+
+        if (!\is_string($slo->stoppedAfter)) {
+            return $slo->stoppedAfter;
+        }
+
+        $declared = $slo->stoppedAfter;
+        $stoppedAfter = $this->attempt(static fn (): StoppedAfter => StoppedAfter::fromString($declared), $fail);
+
+        return $stoppedAfter instanceof StoppedAfter ? $stoppedAfter : null;
     }
 
     /**

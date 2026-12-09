@@ -130,7 +130,7 @@ final class CompiledSloCatalogTest extends TestCase
         $stale = $dump;
         $stale['format'] = 3;
         $stale['definitions'] = array_map(static function (array $definition): array {
-            unset($definition['deadline_ms']);
+            unset($definition['deadline_ms'], $definition['stopped_after_minutes']);
 
             return $definition;
         }, $stale['definitions']);

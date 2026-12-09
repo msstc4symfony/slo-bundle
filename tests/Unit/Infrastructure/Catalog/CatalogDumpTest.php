@@ -19,6 +19,7 @@ use Msstc4Symfony\SloBundle\Application\Discovery\TaggedPoint;
 use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\Enum\StrategyPreference;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CatalogDump;
 use Msstc4Symfony\SloBundle\Infrastructure\MetricsBundle\MetricsBundleSeriesCatalog;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -36,7 +37,9 @@ final class CatalogDumpTest extends TestCase
         $assembler->declare($update, new Slo('payment.create', [new Availability(99.95), new Latency('200ms', 99, true), new Combined('1.5s', 95)], window: '1mo', badStatuses: ['5xx', 429], ineligibleStatuses: ['400-404']));
         $assembler->declare($create, new Slo('payment.conflict', [new Availability(99.9)]));
         $assembler->declare($update, new Slo('payment.conflict', [new Availability(99.5)]));
-        $assembler->declare(PointId::of(PointType::ScheduledTask, 'App\Task\Cleanup::__invoke'), new Slo('cleanup.run', [new Availability(99)], deadline: '2m'));
+        $assembler->declare(PointId::of(PointType::ScheduledTask, 'App\Task\Cleanup::__invoke'), new Slo('cleanup.run', [new Availability(99)], deadline: '2m', stoppedAfter: '2h'));
+        $assembler->declare(PointId::of(PointType::ScheduledTask, 'App\Task\Quiet::__invoke'), new Slo('quiet.run', [new Availability(99)], deadline: '1m', stoppedAfter: false));
+        $assembler->declare(PointId::of(PointType::ScheduledTask, 'App\Task\Plain::__invoke'), new Slo('plain.run', [new Availability(99)], deadline: '1m'));
         $assembler->declare(PointId::of(PointType::MessengerMessage, 'App\Message\Pay'), new Slo('payment.process', [new Availability(99)], countAttempts: true, strategy: StrategyPreference::Dedicated));
         $assembler->ignore(PointId::of(PointType::HttpRoute, 'App\Controller::health'), 'probe');
 
@@ -60,8 +63,12 @@ final class CatalogDumpTest extends TestCase
 
         self::assertEquals($contents, $restored);
         self::assertSame($dump, CatalogDump::toArray($restored, new MetricsBundleSeriesCatalog()));
-        self::assertSame(['cleanup.run', 'payment.create', 'payment.process'], array_column($dump['definitions'], 'name'));
-        self::assertSame([120_000, null, null], array_column($dump['definitions'], 'deadline_ms'));
+        self::assertSame(['cleanup.run', 'payment.create', 'payment.process', 'plain.run', 'quiet.run'], array_column($dump['definitions'], 'name'));
+        self::assertSame([120_000, null, null, 60_000, 60_000], array_column($dump['definitions'], 'deadline_ms'));
+        self::assertSame([120, null, null, null, false], array_column($dump['definitions'], 'stopped_after_minutes'));
+        self::assertEquals(StoppedAfter::fromMinutes(120), $restored->definitions[0]->stoppedAfter());
+        self::assertNull($restored->definitions[3]->stoppedAfter());
+        self::assertFalse($restored->definitions[4]->stoppedAfter());
         self::assertSame(120_000, $restored->definitions[0]->deadline()?->milliseconds);
         self::assertSame(['App\Controller::create', 'App\Controller::update'], array_map(static fn (PointId $p): string => $p->id, $restored->definitions[1]->points()));
         self::assertSame(['payment.conflict'], array_keys($restored->conflicts));
@@ -148,6 +155,7 @@ final class CatalogDumpTest extends TestCase
             'count_attempts' => false,
             'strategy' => 'dedicated',
             'deadline_ms' => null,
+            'stopped_after_minutes' => null,
         ]);
     }
 }

@@ -14,6 +14,7 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\LatencyThreshold;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Objective;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\SloName;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Window;
 
 final readonly class SloDefinition
@@ -31,6 +32,7 @@ final readonly class SloDefinition
         private Classification $classification,
         private StrategyPreference $strategy,
         private ?Deadline $deadline = null,
+        private StoppedAfter|false|null $stoppedAfter = null,
     ) {
         $this->assertNotEmpty($points, 'point', $name);
         $this->assertNotEmpty($objectives, 'objective', $name);
@@ -59,6 +61,9 @@ final readonly class SloDefinition
 
         $this->assertNeutralClassification($name, $pointType, $classification);
         $this->assertDeadline($name, $pointType);
+        if ($stoppedAfter !== null && $pointType !== PointType::ScheduledTask) {
+            throw new InvalidArgumentException(\sprintf('SLO "%s": stoppedAfter applies to scheduled_task points only.', $name->value));
+        }
     }
 
     public function name(): SloName
@@ -108,6 +113,14 @@ final readonly class SloDefinition
     }
 
     /**
+     * Null: not declared (derive from the schedule); false: explicitly switched off.
+     */
+    public function stoppedAfter(): StoppedAfter|false|null
+    {
+        return $this->stoppedAfter;
+    }
+
+    /**
      * The declared deadline, else the latency threshold, else the combined threshold; null off scheduled tasks.
      */
     public function runDeadline(): ?Deadline
@@ -151,6 +164,7 @@ final readonly class SloDefinition
             $this->classification,
             $this->strategy,
             $this->deadline,
+            $this->stoppedAfter,
         );
     }
 
@@ -170,6 +184,7 @@ final readonly class SloDefinition
             $this->classification,
             $this->strategy,
             $this->deadline,
+            $this->stoppedAfter,
         );
     }
 
@@ -193,7 +208,15 @@ final readonly class SloDefinition
             && $this->strategy === $other->strategy
             && $this->runDeadline()?->milliseconds === $other->runDeadline()?->milliseconds
             && $this->classification->equals($other->classification)
+            && $this->sameStoppedAfterAs($other)
             && $this->sameObjectivesAs($other);
+    }
+
+    private function sameStoppedAfterAs(self $other): bool
+    {
+        return $this->stoppedAfter instanceof StoppedAfter && $other->stoppedAfter instanceof StoppedAfter
+            ? $this->stoppedAfter->minutes === $other->stoppedAfter->minutes
+            : $this->stoppedAfter === $other->stoppedAfter;
     }
 
     private function sameObjectivesAs(self $other): bool

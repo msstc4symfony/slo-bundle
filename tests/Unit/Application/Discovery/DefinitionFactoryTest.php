@@ -17,6 +17,7 @@ use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\Enum\StrategyPreference;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Classification;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use Override;
 use PHPUnit\Framework\TestCase;
 
@@ -81,6 +82,29 @@ final class DefinitionFactoryTest extends TestCase
 
         self::assertSame(600_000, $slo->deadline()?->milliseconds);
         self::assertSame(600_000, $slo->runDeadline()?->milliseconds);
+    }
+
+    public function testScheduledTaskTakesStoppedAfterOrSwitchesItOff(): void
+    {
+        $two = $this->create(new Slo('t', [new Availability(99)], deadline: '10m', stoppedAfter: '2h'), PointType::ScheduledTask);
+        self::assertInstanceOf(StoppedAfter::class, $two->stoppedAfter());
+        self::assertSame(120, $two->stoppedAfter()->minutes);
+        self::assertFalse($this->create(new Slo('t', [new Availability(99)], deadline: '10m', stoppedAfter: false), PointType::ScheduledTask)->stoppedAfter());
+        self::assertNull($this->create(new Slo('t', [new Availability(99)], deadline: '10m'), PointType::ScheduledTask)->stoppedAfter());
+    }
+
+    public function testInvalidStoppedAfterIsReportedWithThePoint(): void
+    {
+        $point = PointId::of(PointType::ScheduledTask, 'App\\T::__invoke');
+
+        self::assertNull($this->factory()->fromAttribute(new Slo('t', [new Availability(99)], deadline: '10m', stoppedAfter: '2x'), $point, $this->errors));
+        self::assertSame(['scheduled_task:App\\T::__invoke: Invalid stoppedAfter "2x": expected <int>m, <int>h or <int>d.'], $this->errors->messages());
+    }
+
+    public function testStoppedAfterOnAnotherPointTypeIsAnError(): void
+    {
+        self::assertNull($this->factory()->fromAttribute(new Slo('x', [new Availability(99)], stoppedAfter: '2h'), PointId::of(PointType::Operation, 'x'), $this->errors));
+        self::assertSame(['operation:x: SLO "x": stoppedAfter applies to scheduled_task points only.'], $this->errors->messages());
     }
 
     public function testDeadlineOnAnotherPointTypeIsAnError(): void

@@ -7,6 +7,7 @@ namespace Msstc4Symfony\SloBundle\Application\Catalog\Validate;
 use Msstc4Symfony\SloBundle\Domain\Entity\SloDefinition;
 use Msstc4Symfony\SloBundle\Domain\Enum\ObjectiveKind;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Objective;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 
 /**
  * Fields on which two declarations of one SLO name differ.
@@ -35,6 +36,7 @@ final class DeclarationDiff
         }
         $add('strategy', $left->strategyPreference()->value, $right->strategyPreference()->value);
         $add('deadline', $left->runDeadline()?->toString() ?? '-', $right->runDeadline()?->toString() ?? '-');
+        $add('stoppedAfter', self::stoppedAfter($left), self::stoppedAfter($right));
 
         $qualify = \count($left->objectives()) > 1 || \count($right->objectives()) > 1;
         foreach (ObjectiveKind::cases() as $kind) {
@@ -61,6 +63,17 @@ final class DeclarationDiff
         $add('count attempts', self::flag($x->countAttempts), self::flag($y->countAttempts));
 
         return $differences;
+    }
+
+    private static function stoppedAfter(SloDefinition $definition): string
+    {
+        $stoppedAfter = $definition->stoppedAfter();
+
+        return match (true) {
+            $stoppedAfter instanceof StoppedAfter => $stoppedAfter->toString(),
+            $stoppedAfter === false => 'off',
+            default => '-',
+        };
     }
 
     private static function flag(bool $value): string

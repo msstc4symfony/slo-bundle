@@ -22,6 +22,7 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\Objective;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\SloName;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\StatusSet;
+use Msstc4Symfony\SloBundle\Domain\ValueObject\StoppedAfter;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Target;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\Window;
 
@@ -43,6 +44,7 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\Window;
  *     count_attempts: bool,
  *     strategy: value-of<StrategyPreference>,
  *     deadline_ms: positive-int|null,
+ *     stopped_after_minutes: positive-int|false|null,
  * }
  * @phpstan-type HandlerShape array{handler_class: class-string, message_class: non-empty-string, async: bool, from_transport: non-empty-string|null, method: non-empty-string}
  * @phpstan-type TaggedPointShape array{point: non-empty-string, metric_label: non-empty-string|null}
@@ -76,7 +78,7 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\Window;
 final class CatalogDump
 {
     /** Bumped whenever CatalogShape changes, so a dump left in a stale cache is detected instead of misread. */
-    public const FORMAT = 4;
+    public const FORMAT = 5;
 
     /**
      * @param SeriesCatalogInterface $series names the `message` label value of each handled message class
@@ -215,6 +217,7 @@ final class CatalogDump
             ),
             StrategyPreference::from($shape['strategy']),
             $shape['deadline_ms'] === null ? null : Deadline::fromMilliseconds($shape['deadline_ms']),
+            \is_int($shape['stopped_after_minutes']) ? StoppedAfter::fromMinutes($shape['stopped_after_minutes']) : $shape['stopped_after_minutes'],
         );
     }
 
@@ -224,6 +227,7 @@ final class CatalogDump
     private static function definitionToArray(SloDefinition $definition): array
     {
         $classification = $definition->classification();
+        $stoppedAfter = $definition->stoppedAfter();
 
         return [
             'name' => $definition->name()->value,
@@ -242,6 +246,7 @@ final class CatalogDump
             'count_attempts' => $classification->countAttempts,
             'strategy' => $definition->strategyPreference()->value,
             'deadline_ms' => $definition->deadline()?->milliseconds,
+            'stopped_after_minutes' => $stoppedAfter instanceof StoppedAfter ? $stoppedAfter->minutes : $stoppedAfter,
         ];
     }
 
