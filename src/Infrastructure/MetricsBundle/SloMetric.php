@@ -22,6 +22,7 @@ enum SloMetric: string implements MetricDefinitionInterface
     case SCHEDULED_TASK_STARTED = 'slo_scheduled_task_started_total';
     case SCHEDULED_TASK_FINISHED = 'slo_scheduled_task_finished_total';
     case SCHEDULED_TASK_DURATION = 'slo_scheduled_task_duration_seconds';
+    case SCHEDULED_TASK_LAST_STARTED = 'slo_scheduled_task_last_started_timestamp_seconds';
 
     /**
      * The metrics-bundle Messenger buckets plus 300, 600, 1800 and 3600 s: tasks run longer than messages.
@@ -31,7 +32,11 @@ enum SloMetric: string implements MetricDefinitionInterface
     #[Override]
     public function getType(): MetricType
     {
-        return $this === self::SCHEDULED_TASK_DURATION ? MetricType::HISTOGRAM : MetricType::COUNTER;
+        return match ($this) {
+            self::SCHEDULED_TASK_DURATION => MetricType::HISTOGRAM,
+            self::SCHEDULED_TASK_LAST_STARTED => MetricType::GAUGE,
+            default => MetricType::COUNTER,
+        };
     }
 
     #[Override]
@@ -42,6 +47,7 @@ enum SloMetric: string implements MetricDefinitionInterface
             self::SCHEDULED_TASK_STARTED => 'Scheduled task runs started by a worker',
             self::SCHEDULED_TASK_FINISHED => 'Scheduled task runs finished by outcome',
             self::SCHEDULED_TASK_DURATION => 'Scheduled task run duration in seconds by outcome',
+            self::SCHEDULED_TASK_LAST_STARTED => 'Unix time of the latest run start of a scheduled task',
         };
     }
 
@@ -57,7 +63,7 @@ enum SloMetric: string implements MetricDefinitionInterface
                 new Label('revision', LabelType::STRING, 'Classification revision, 8 hex digits'),
                 new Label('result', LabelType::ENUM, 'Event result', array_map(static fn (EventResult $result): string => $result->value, EventResult::cases())),
             ],
-            self::SCHEDULED_TASK_STARTED => [$task],
+            self::SCHEDULED_TASK_STARTED, self::SCHEDULED_TASK_LAST_STARTED => [$task],
             self::SCHEDULED_TASK_FINISHED, self::SCHEDULED_TASK_DURATION => [
                 $task,
                 new Label('outcome', LabelType::ENUM, 'Run outcome', array_map(static fn (ScheduledTaskRunOutcome $outcome): string => $outcome->value, ScheduledTaskRunOutcome::cases())),

@@ -52,6 +52,17 @@ final class ConsoleSloKernelTest extends KernelTestCase
         ], $this->runs());
     }
 
+    public function testSuccessfulRunRecordsTheLastStartTime(): void
+    {
+        $before = microtime(true);
+        $this->runConsole('app:close-day');
+
+        preg_match('/^symfony_slo_scheduled_task_last_started_timestamp_seconds\{application="test",component="test",task="command:app:close-day"\} (\S+)$/m', $this->export(), $m);
+        $value = (float) ($m[1] ?? 0);
+        self::assertGreaterThanOrEqual(floor($before), $value);
+        self::assertLessThanOrEqual(microtime(true) + 1, $value);
+    }
+
     public function testFailingRunIsABadEvent(): void
     {
         $this->runConsole('app:close-day', ['--fail' => true], 1);

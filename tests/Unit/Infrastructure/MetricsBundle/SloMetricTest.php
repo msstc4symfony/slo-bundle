@@ -49,6 +49,17 @@ final class SloMetricTest extends TestCase
         );
     }
 
+    public function testScheduledTaskLastStartedGauge(): void
+    {
+        $metric = SloMetric::SCHEDULED_TASK_LAST_STARTED;
+
+        self::assertSame('slo_scheduled_task_last_started_timestamp_seconds', $metric->value);
+        self::assertSame(MetricType::GAUGE, $metric->getType());
+        self::assertSame('Unix time of the latest run start of a scheduled task', $metric->getDescription());
+        self::assertSame([], $metric->getBatches());
+        self::assertSame([['task', LabelType::STRING, []]], $this->labelsOf($metric));
+    }
+
     public function testScheduledTaskDurationHistogram(): void
     {
         $buckets = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 180.0, 300.0, 600.0, 1800.0, 3600.0];

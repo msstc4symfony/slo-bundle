@@ -7,6 +7,7 @@ namespace Msstc4Symfony\SloBundle\Infrastructure\MetricsBundle;
 use Msstc4Symfony\MetricsBundle\Application\Port\MetricRecorderInterface;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunOutcome;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunWriterInterface;
+use Msstc4Symfony\SloBundle\Application\Port\WallClockInterface;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Override;
 
@@ -15,7 +16,7 @@ use Override;
  */
 final readonly class MetricsScheduledTaskRunWriter implements ScheduledTaskRunWriterInterface
 {
-    public function __construct(private MetricRecorderInterface $recorder)
+    public function __construct(private MetricRecorderInterface $recorder, private WallClockInterface $clock)
     {
     }
 
@@ -23,6 +24,7 @@ final readonly class MetricsScheduledTaskRunWriter implements ScheduledTaskRunWr
     public function started(PointId $task): void
     {
         $this->recorder->increment(SloMetric::SCHEDULED_TASK_STARTED, [$task->id]);
+        $this->recorder->set(SloMetric::SCHEDULED_TASK_LAST_STARTED, $this->clock->unixSeconds(), [$task->id]);
     }
 
     #[Override]

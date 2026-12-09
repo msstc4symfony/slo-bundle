@@ -34,6 +34,7 @@ use Msstc4Symfony\SloBundle\Application\Port\RuleFileBuilderInterface;
 use Msstc4Symfony\SloBundle\Application\Port\ScheduledTaskRunWriterInterface;
 use Msstc4Symfony\SloBundle\Application\Port\SeriesCatalogInterface;
 use Msstc4Symfony\SloBundle\Application\Port\SlothSpecBuilderInterface;
+use Msstc4Symfony\SloBundle\Application\Port\WallClockInterface;
 use Msstc4Symfony\SloBundle\Application\ScheduledTask\ScheduledTaskRunTracker;
 use Msstc4Symfony\SloBundle\Domain\Repository\SloCatalogInterface;
 use Msstc4Symfony\SloBundle\Domain\Service\EventClassifier;
@@ -41,6 +42,7 @@ use Msstc4Symfony\SloBundle\Domain\Service\RevisionCalculator;
 use Msstc4Symfony\SloBundle\Infrastructure\Alertmanager\AlertmanagerFileBuilder;
 use Msstc4Symfony\SloBundle\Infrastructure\Catalog\CompiledSloCatalog;
 use Msstc4Symfony\SloBundle\Infrastructure\Clock\HrtimeClock;
+use Msstc4Symfony\SloBundle\Infrastructure\Clock\SystemWallClock;
 use Msstc4Symfony\SloBundle\Infrastructure\Console\ConsoleCommandRunListener;
 use Msstc4Symfony\SloBundle\Infrastructure\Console\PhpProcessEnvironment;
 use Msstc4Symfony\SloBundle\Infrastructure\Console\ProcessEnvironmentInterface;
@@ -138,6 +140,8 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(HrtimeClock::class);
     $services->alias(MonotonicClockInterface::class, HrtimeClock::class);
+    $services->set(SystemWallClock::class);
+    $services->alias(WallClockInterface::class, SystemWallClock::class);
 
     $services->set(MetricsScheduledTaskRunWriter::class);
     $services->alias(ScheduledTaskRunWriterInterface::class, MetricsScheduledTaskRunWriter::class);
